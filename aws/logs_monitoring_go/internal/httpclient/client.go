@@ -15,12 +15,10 @@ import (
 )
 
 const (
-	dialTimeout        = 1 * time.Second
-	dialKeepAlive      = 60 * time.Second
-	handshakeTimeout   = 2 * time.Second
-	RequestTimeout     = 7 * time.Second
-	DefaultMaxAttempts = 3
-	MaxConcurrency     = 20
+	dialTimeout      = 5 * time.Second
+	dialKeepAlive    = time.Minute
+	handshakeTimeout = 5 * time.Second
+	idleConnsPerHost = 20
 )
 
 var (
@@ -32,7 +30,7 @@ func Configure(insecureSkipVerify bool) {
 	transportOnce.Do(func() {
 		transport = http.DefaultTransport.(*http.Transport).Clone()
 		transport.TLSHandshakeTimeout = handshakeTimeout
-		transport.MaxIdleConnsPerHost = MaxConcurrency
+		transport.MaxIdleConnsPerHost = idleConnsPerHost
 		transport.DialContext = (&net.Dialer{
 			Timeout:   dialTimeout,
 			KeepAlive: dialKeepAlive,

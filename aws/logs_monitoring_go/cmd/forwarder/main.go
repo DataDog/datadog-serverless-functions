@@ -273,11 +273,11 @@ func newAuthenticatedClient(source apikey.APIKeySource) *http.Client {
 	return &http.Client{
 		Transport: &apikey.AuthRoundTripper{
 			Source: source,
-			Next:   httpclient.WithRetry(httpclient.DefaultMaxAttempts, httpclient.Transport()),
+			Next:   httpclient.WithRetry(httpclient.Transport()),
 		},
 	}
 }
 
 func newDelegationClient() *http.Client {
-	return &http.Client{Transport: httpclient.WithRetry(httpclient.DefaultMaxAttempts, httpclient.Transport())}
+	return &http.Client{Transport: httpclient.WithRetry(httpclient.Transport())}
 }

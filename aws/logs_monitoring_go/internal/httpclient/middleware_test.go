@@ -20,31 +20,26 @@ func TestWithRetry(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
-		maxAttempts int
 		statusCodes []int
 		wantCalls   int
 		wantStatus  int
 	}{
 		"one success": {
-			maxAttempts: 3,
 			statusCodes: []int{http.StatusAccepted},
 			wantCalls:   1,
 			wantStatus:  http.StatusAccepted,
 		},
 		"two retriable, one success": {
-			maxAttempts: 3,
 			statusCodes: []int{http.StatusTooManyRequests, http.StatusRequestTimeout, http.StatusAccepted},
 			wantCalls:   3,
 			wantStatus:  http.StatusAccepted,
 		},
 		"all retries exhausted": {
-			maxAttempts: 3,
 			statusCodes: []int{http.StatusTooManyRequests, http.StatusRequestTimeout, http.StatusInternalServerError},
 			wantCalls:   3,
 			wantStatus:  http.StatusInternalServerError,
 		},
 		"non-retryable error": {
-			maxAttempts: 3,
 			statusCodes: []int{http.StatusUnauthorized},
 			wantCalls:   1,
 			wantStatus:  http.StatusUnauthorized,
@@ -68,7 +63,7 @@ func TestWithRetry(t *testing.T) {
 				return resp, nil
 			})
 
-			retry := WithRetry(tc.maxAttempts, next)
+			retry := WithRetry(next)
 			resp, err := retry.RoundTrip(req)
 
 			assert.Equal(t, tc.wantCalls, int(callCount.Load()), "call count")
