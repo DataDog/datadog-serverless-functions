@@ -16,6 +16,8 @@ import (
 	"github.com/aws/aws-lambda-go/lambdacontext"
 )
 
+const maxAttempts = 3
+
 var requestSeq atomic.Int64
 
 type RoundTripperFunc func(*http.Request) (*http.Response, error)
@@ -24,7 +26,7 @@ func (f RoundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
-func WithRetry(maxAttempts int, next http.RoundTripper) RoundTripperFunc {
+func WithRetry(next http.RoundTripper) RoundTripperFunc {
 	return func(req *http.Request) (*http.Response, error) {
 		id := requestSeq.Add(1)
 

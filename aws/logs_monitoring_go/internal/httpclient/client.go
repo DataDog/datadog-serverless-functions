@@ -10,32 +10,40 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 )
 
 const (
-	dialContextTimeout   = 1 * time.Second
-	dialContextKeepAlive = 60 * time.Second
-	tlsHandshakeTimeout  = 2 * time.Second
-	RequestTimeout       = 7 * time.Second
-	DefaultMaxAttempts   = 3
-	MaxConcurrency       = 20
+	dialTimeout      = 5 * time.Second
+	dialKeepAlive    = time.Minute
+	handshakeTimeout = 5 * time.Second
+	idleConnsPerHost = 20
 )
 
-func New(opts ...TLSOption) *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSHandshakeTimeout = tlsHandshakeTimeout
-	transport.MaxIdleConnsPerHost = MaxConcurrency
-	transport.DialContext = (&net.Dialer{
-		Timeout:   dialContextTimeout,
-		KeepAlive: dialContextKeepAlive,
-	}).DialContext
+var (
+	transportOnce sync.Once
+	transport     *http.Transport
+)
 
-	for _, opt := range opts {
-		opt(transport.TLSClientConfig)
+func Configure(insecureSkipVerify bool) {
+	transportOnce.Do(func() {
+		transport = http.DefaultTransport.(*http.Transport).Clone()
+		transport.TLSHandshakeTimeout = handshakeTimeout
+		transport.MaxIdleConnsPerHost = idleConnsPerHost
+		transport.DialContext = (&net.Dialer{
+			Timeout:   dialTimeout,
+			KeepAlive: dialKeepAlive,
+		}).DialContext
+		transport.TLSClientConfig.InsecureSkipVerify = insecureSkipVerify
+	})
+}
+
+func Transport() *http.Transport {
+	if transport == nil {
+		panic("httpclient: Configure must be called before Transport")
 	}
-
-	return &http.Client{Transport: WithRetry(DefaultMaxAttempts, transport)}
+	return transport
 }
 
 func DrainClose(resp *http.Response) {

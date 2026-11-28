@@ -33,7 +33,9 @@ const (
 	maxBatchSize       = 5 * 1000 * 1000
 	maxLogsPerBatch    = 1000
 	maxBatchesInMemory = 12
-	retryReserve       = httpclient.RequestTimeout + 2*time.Second
+	retryReserve       = 10 * time.Second
+	timeout            = 10 * time.Second
+	concurrency        = 20
 )
 
 var bufPool = sync.Pool{
@@ -97,7 +99,7 @@ func (f *Forwarder) Start(
 	}
 
 	eg, ctx := errgroup.WithContext(ctx)
-	eg.SetLimit(1 + httpclient.MaxConcurrency)
+	eg.SetLimit(1 + concurrency)
 
 	batches := make(chan jsontext.Value, maxBatchesInMemory)
 	eg.Go(func() error {
@@ -114,7 +116,7 @@ func (f *Forwarder) Start(
 		stored   atomic.Bool
 	)
 
-	for range httpclient.MaxConcurrency {
+	for range concurrency {
 		eg.Go(func() error {
 			for {
 				batch, ok, _ := concurrent.SafeReader(ctx, batches)
@@ -170,7 +172,7 @@ func (f *Forwarder) Retry(ctx context.Context) error {
 	}
 
 	eg, ctx := errgroup.WithContext(ctx)
-	eg.SetLimit(1 + httpclient.MaxConcurrency)
+	eg.SetLimit(1 + concurrency)
 
 	var (
 		drainErr firstError
@@ -207,7 +209,7 @@ func (f *Forwarder) Retry(ctx context.Context) error {
 		return nil
 	})
 
-	for range httpclient.MaxConcurrency {
+	for range concurrency {
 		eg.Go(func() error {
 			for {
 				batch, ok, _ := concurrent.SafeReader(ctx, batches)
@@ -250,7 +252,7 @@ func (f *Forwarder) Retry(ctx context.Context) error {
 }
 
 func (f *Forwarder) send(ctx context.Context, payload jsontext.Value, storageTag string, retry bool) error {
-	ctx, cancel := context.WithTimeout(ctx, httpclient.RequestTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.cfg.IntakeURL, bytes.NewReader(payload))

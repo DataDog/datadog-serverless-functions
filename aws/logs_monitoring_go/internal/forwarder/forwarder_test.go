@@ -67,7 +67,7 @@ func TestForwarder_Start(t *testing.T) {
 			storageTag: "cloudwatch",
 			entries:    []model.LogEntry{{Message: "test payload"}},
 			wantErr:    true,
-			wantCalls:  httpclient.DefaultMaxAttempts,
+			wantCalls:  3,
 		},
 		"s3 storage": {
 			statusCode: http.StatusAccepted,
@@ -107,7 +107,7 @@ func TestForwarder_Start(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			client := server.Client()
-			client.Transport = httpclient.WithRetry(httpclient.DefaultMaxAttempts, client.Transport)
+			client.Transport = httpclient.WithRetry(client.Transport)
 			forwarder := New(Config{IntakeURL: server.URL, CompressionLevel: gzip.DefaultCompression}, "test-version", client, nil)
 			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)
@@ -286,7 +286,7 @@ func TestForwarder_StartDrainsAfterFailure(t *testing.T) {
 
 	forwarder := newForwarder(t, server.URL, nil)
 
-	entries := maxLogsPerBatch * (maxBatchesInMemory + httpclient.MaxConcurrency + 10)
+	entries := maxLogsPerBatch * (maxBatchesInMemory + concurrency + 10)
 	raw, err := json.Marshal(model.LogEntry{Message: "test payload"})
 	require.NoError(t, err)
 
@@ -549,7 +549,7 @@ func saturatedInput(t *testing.T) chan jsontext.Value {
 	raw, err := json.Marshal(model.LogEntry{Message: "test payload"})
 	require.NoError(t, err)
 
-	return testutil.ToChannel(t, slices.Repeat([]jsontext.Value{raw}, maxLogsPerBatch*(maxBatchesInMemory+httpclient.MaxConcurrency+10)))
+	return testutil.ToChannel(t, slices.Repeat([]jsontext.Value{raw}, maxLogsPerBatch*(maxBatchesInMemory+concurrency+10)))
 }
 
 func batchSeq(batches []storage.Batch) iter.Seq2[storage.Batch, error] {
