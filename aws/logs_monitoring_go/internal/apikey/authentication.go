@@ -7,12 +7,12 @@ package apikey
 
 import "net/http"
 
+const authenticationHeader = "DD-API-KEY"
+
 type AuthRoundTripper struct {
 	Source APIKeySource
 	Next   http.RoundTripper
 }
-
-const authenticationHeader = "DD-API-KEY"
 
 func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	key, err := rt.Source.Get(req.Context())

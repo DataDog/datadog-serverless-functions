@@ -63,7 +63,7 @@ type Config struct {
 	APIURL                       string
 	IntakeURL                    string
 	CompressionLevel             int
-	SkipServerCertificate        bool
+	InsecureSkipVerify           bool
 	Source                       string
 	Tags                         string
 	S3MultilineLogRegex          *regexp.Regexp
@@ -96,7 +96,7 @@ func Load() (Config, error) {
 	intakeURL := envOrDefault(EnvIntakeURL, protocol+"://http-intake.logs."+site+":"+port+"/api/v2/logs")
 	apiURL := envOrDefault(EnvAPIURL, protocol+"://api."+site)
 
-	skipServerCertificate := envOrDefaultBool(EnvSkipServerCertificate, false)
+	insecureSkipVerify := envOrDefaultBool(EnvSkipServerCertificate, false)
 	compressionLevel := getCompressionLevel(os.Getenv(EnvCompressionLevel))
 	additionalTargets, additionalTargetsErr := getAdditionalTargets(os.Getenv(EnvAdditionalTargets))
 	stepFunctionsTraceEnabled := envOrDefaultBool(EnvEnableStepFunctionsTrace, false)
@@ -130,7 +130,7 @@ func Load() (Config, error) {
 		APIURL:                       apiURL,
 		IntakeURL:                    intakeURL,
 		CompressionLevel:             compressionLevel,
-		SkipServerCertificate:        skipServerCertificate,
+		InsecureSkipVerify:           insecureSkipVerify,
 		Source:                       source,
 		Tags:                         os.Getenv(EnvTags),
 		S3MultilineLogRegex:          multilineRegex,
@@ -223,7 +223,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("api_url", c.APIURL),
 		slog.String("intake_url", c.IntakeURL),
 		slog.Int("compression_level", c.CompressionLevel),
-		slog.Bool("skip_tls", c.SkipServerCertificate),
+		slog.Bool("skip_tls", c.InsecureSkipVerify),
 		slog.Bool("store_on_fail", c.StoreOnFail),
 		slog.String("s3_bucket", c.S3BucketName),
 		slog.String("sqs_queue_url", c.SQSQueueURL),

@@ -113,7 +113,7 @@ func TestLoad(t *testing.T) {
 		"skip tls and step functions": {
 			env: map[string]string{EnvSkipServerCertificate: "true", EnvEnableStepFunctionsTrace: "true"},
 			want: func(c *Config) {
-				c.SkipServerCertificate = true
+				c.InsecureSkipVerify = true
 				c.StepFunctionsTraceEnabled = true
 			},
 		},

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -54,6 +55,8 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), initTimeout)
 	defer cancel()
 
+	httpclient.Configure(cfg.InsecureSkipVerify)
+
 	apiKeySource, err := newAPIKeySource(cfg)
 	if err != nil {
 		slog.Error("new API key source", slog.Any("error", err))
@@ -65,12 +68,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	var tlsOpts []httpclient.TLSOption
-	if cfg.SkipServerCertificate {
-		tlsOpts = append(tlsOpts, httpclient.WithCertificateSkip())
-	}
-	client := httpclient.New(tlsOpts...)
-	client.Transport = &apikey.AuthRoundTripper{Source: apiKeySource, Next: client.Transport}
+	client := newAuthenticatedClient(apiKeySource)
 
 	if err = apiKey.Validate(ctx, client, cfg.APIURL+validatePath); err != nil {
 		if !cfg.StoreOnFail {
@@ -117,6 +115,93 @@ func main() {
 	lambda.Start(handleRequest(p, lambdaClient, cfg.AdditionalTargets))
 }
 
+func newStorage(cfg *config.Config, s3Client sdkclient.S3) (storage.Storage, error) {
+	if !cfg.StoreOnFail {
+		return nil, nil
+	}
+
+	if cfg.SQSQueueURL != "" {
+		sqsClient, err := sdkclient.GetSQS()
+		if err != nil {
+			return nil, fmt.Errorf("sqs client: %w", err)
+		}
+		return storage.NewSQS(sqsClient, cfg.SQSQueueURL), nil
+	}
+
+	if cfg.S3BucketName != "" {
+		return storage.NewS3(s3Client, cfg.S3BucketName, lambdacontext.FunctionName), nil
+	}
+
+	return nil, nil
+}
+
+func handleRequest(p pipeline.Pipeline, lambdaClient sdkclient.Lambda, targets []string) func(ctx context.Context, awsevent jsontext.Value) (any, error) {
+	return func(ctx context.Context, awsevent jsontext.Value) (any, error) {
+		slog.DebugContext(ctx, "invocation start", slog.String("event", string(awsevent)))
+
+		var wg sync.WaitGroup
+
+		var invokeErr error
+		if targets != nil {
+			wg.Go(func() {
+				invokeErr = sdkclient.InvokeTargets(ctx, lambdaClient, targets, awsevent)
+			})
+		}
+
+		result, pipelineErr := p.Start(ctx, lambdaOrigin(ctx), awsevent)
+
+		wg.Wait()
+
+		if !result.SQSBatch {
+			return nil, errors.Join(invokeErr, pipelineErr)
+		}
+
+		if invokeErr != nil {
+			slog.ErrorContext(ctx, "SQS batch response kept over invoke targets failure", slog.Any("error", invokeErr))
+		}
+
+		return sqsResponse(result.Unprocessed), pipelineErr
+	}
+}
+
+func newHandlerConfig(cfg *config.Config, functionName string) handler.Config {
+	service, tags := model.ParseTags(cfg.Tags)
+
+	if cfg.Source != "" {
+		tags.Add(model.SourceOverriddenKey, "true")
+	}
+	tags.Add(model.ForwarderNameKey, strings.ToLower(functionName))
+	tags.Add(model.ForwarderVersionKey, Version)
+
+	return handler.Config{
+		Template:            handler.NewTemplate(service, handler.CustomSource(cfg.Source), tags),
+		S3MultilineLogRegex: cfg.S3MultilineLogRegex,
+	}
+}
+
+func sqsResponse(unprocessed []string) events.SQSEventResponse {
+	var response events.SQSEventResponse
+	for _, messageID := range unprocessed {
+		response.BatchItemFailures = append(response.BatchItemFailures, events.SQSBatchItemFailure{ItemIdentifier: messageID})
+	}
+
+	return response
+}
+
+func lambdaOrigin(ctx context.Context) model.LambdaOrigin {
+	var origin model.LambdaOrigin
+
+	if lambdacontext.FunctionVersion != "$LATEST" {
+		origin.Version = lambdacontext.FunctionVersion
+	}
+
+	if lc, ok := lambdacontext.FromContext(ctx); ok {
+		origin.ARN = lc.InvokedFunctionArn
+	}
+
+	return origin
+}
+
 func newAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {
 	staticAPIKeySource, sAPIKeyErr := newStaticAPIKeySource(cfg)
 	ephemeralAPIKeySource, eAPIKeyErr := newEphemeralAPIKeySource(cfg)
@@ -132,28 +217,6 @@ func newAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {
 	}
 
 	return nil, errors.Join(sAPIKeyErr, eAPIKeyErr)
-}
-
-func newEphemeralAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {
-	switch {
-	case cfg.OrgUUID != "":
-		awsCfg, err := sdkclient.AWSConfig()
-		if err != nil {
-			return nil, fmt.Errorf("aws config: %w", err)
-		}
-
-		var tlsOpts []httpclient.TLSOption
-		if cfg.SkipServerCertificate {
-			tlsOpts = append(tlsOpts, httpclient.WithCertificateSkip())
-		}
-		exchangeClient := httpclient.New(tlsOpts...)
-
-		source := apikey.NewWorkloadIdentityFederationAPIKeySource(awsCfg.Region, cfg.OrgUUID, cfg.APIURL+delegatedAuthPath, exchangeClient, awsCfg.Credentials)
-		return apikey.NewEphemeralAPIKeySource(source, cfg.DelegatedAuthRefreshInterval), nil
-
-	default:
-		return nil, errors.New("no ephemeral API key source configured")
-	}
 }
 
 func newStaticAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {
@@ -188,89 +251,33 @@ func newStaticAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {
 	return &apikey.StaticAPIKeySource{Source: source}, nil
 }
 
-func newStorage(cfg *config.Config, s3Client sdkclient.S3) (storage.Storage, error) {
-	if !cfg.StoreOnFail {
-		return nil, nil
-	}
-
-	if cfg.SQSQueueURL != "" {
-		sqsClient, err := sdkclient.GetSQS()
+func newEphemeralAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {
+	switch {
+	case cfg.OrgUUID != "":
+		awsCfg, err := sdkclient.AWSConfig()
 		if err != nil {
-			return nil, fmt.Errorf("sqs client: %w", err)
+			return nil, fmt.Errorf("aws config: %w", err)
 		}
-		return storage.NewSQS(sqsClient, cfg.SQSQueueURL), nil
-	}
 
-	if cfg.S3BucketName != "" {
-		return storage.NewS3(s3Client, cfg.S3BucketName, lambdacontext.FunctionName), nil
-	}
+		exchangeClient := newDelegationClient()
 
-	return nil, nil
-}
+		source := apikey.NewWorkloadIdentityFederationAPIKeySource(awsCfg.Region, cfg.OrgUUID, cfg.APIURL+delegatedAuthPath, exchangeClient, awsCfg.Credentials)
+		return apikey.NewEphemeralAPIKeySource(source, cfg.DelegatedAuthRefreshInterval), nil
 
-func newHandlerConfig(cfg *config.Config, functionName string) handler.Config {
-	service, tags := model.ParseTags(cfg.Tags)
-
-	if cfg.Source != "" {
-		tags.Add(model.SourceOverriddenKey, "true")
-	}
-	tags.Add(model.ForwarderNameKey, strings.ToLower(functionName))
-	tags.Add(model.ForwarderVersionKey, Version)
-
-	return handler.Config{
-		Template:            handler.NewTemplate(service, handler.CustomSource(cfg.Source), tags),
-		S3MultilineLogRegex: cfg.S3MultilineLogRegex,
+	default:
+		return nil, errors.New("no ephemeral API key source configured")
 	}
 }
 
-func handleRequest(p pipeline.Pipeline, lambdaClient sdkclient.Lambda, targets []string) func(ctx context.Context, awsevent jsontext.Value) (any, error) {
-	return func(ctx context.Context, awsevent jsontext.Value) (any, error) {
-		slog.DebugContext(ctx, "invocation start", slog.String("event", string(awsevent)))
-
-		var wg sync.WaitGroup
-
-		var invokeErr error
-		if targets != nil {
-			wg.Go(func() {
-				invokeErr = sdkclient.InvokeTargets(ctx, lambdaClient, targets, awsevent)
-			})
-		}
-
-		result, pipelineErr := p.Start(ctx, lambdaOrigin(ctx), awsevent)
-
-		wg.Wait()
-
-		if !result.SQSBatch {
-			return nil, errors.Join(invokeErr, pipelineErr)
-		}
-
-		if invokeErr != nil {
-			slog.ErrorContext(ctx, "SQS batch response kept over invoke targets failure", slog.Any("error", invokeErr))
-		}
-
-		return sqsResponse(result.Unprocessed), pipelineErr
+func newAuthenticatedClient(source apikey.APIKeySource) *http.Client {
+	return &http.Client{
+		Transport: &apikey.AuthRoundTripper{
+			Source: source,
+			Next:   httpclient.WithRetry(httpclient.DefaultMaxAttempts, httpclient.Transport()),
+		},
 	}
 }
 
-func sqsResponse(unprocessed []string) events.SQSEventResponse {
-	var response events.SQSEventResponse
-	for _, messageID := range unprocessed {
-		response.BatchItemFailures = append(response.BatchItemFailures, events.SQSBatchItemFailure{ItemIdentifier: messageID})
-	}
-
-	return response
-}
-
-func lambdaOrigin(ctx context.Context) model.LambdaOrigin {
-	var origin model.LambdaOrigin
-
-	if lambdacontext.FunctionVersion != "$LATEST" {
-		origin.Version = lambdacontext.FunctionVersion
-	}
-
-	if lc, ok := lambdacontext.FromContext(ctx); ok {
-		origin.ARN = lc.InvokedFunctionArn
-	}
-
-	return origin
+func newDelegationClient() *http.Client {
+	return &http.Client{Transport: httpclient.WithRetry(httpclient.DefaultMaxAttempts, httpclient.Transport())}
 }
