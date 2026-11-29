@@ -35,12 +35,8 @@ func snsBody(message string) string {
 func newPipeline(t *testing.T, intakeURL string, store storage.Storage) Pipeline {
 	t.Helper()
 
-	fwd := forwarder.New(
-		forwarder.Config{IntakeURL: intakeURL},
-		"test-version",
-		http.DefaultClient,
-		store,
-	)
+	fwd, err := forwarder.New(http.DefaultClient, intakeURL, "test-version", forwarder.WithStorage(store))
+	require.NoError(t, err)
 
 	return New(handler.Config{}, nil, nil, fwd, nil)
 }

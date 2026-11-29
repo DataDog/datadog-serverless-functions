@@ -32,6 +32,8 @@ func New(maxItemSize, maxBatchSize, maxItemsPerBatch int) *Batcher {
 }
 
 func (b *Batcher) Start(ctx context.Context, in <-chan jsontext.Value, out chan<- jsontext.Value) error {
+	defer b.reset()
+
 	for {
 		item, ok, _ := concurrent.SafeReader(ctx, in)
 		if !ok {

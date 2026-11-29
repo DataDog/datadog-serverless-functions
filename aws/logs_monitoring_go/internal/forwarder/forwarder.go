@@ -24,11 +24,17 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const ddRetryHeader = "DD-RETRY-TAG"
+const (
+	retryHeader              = "DD-RETRY-TAG"
+	evpOriginHeader          = "DD-EVP-ORIGIN"
+	evpOriginVersionHeader   = "DD-EVP-ORIGIN-VERSION"
+	evpOriginHeaderValue     = "aws_forwarder"
+	stepFunctionsTraceHeader = "DD-STEP-FUNCTIONS-TRACE-ENABLED"
+)
 
 const (
-	maxLogSize         = 1000 * 1000
-	maxBatchSize       = 5 * 1000 * 1000
+	maxLogSize         = 900_000   // 900KB
+	maxBatchSize       = 4_500_000 // 4.5MB
 	maxLogsPerBatch    = 1000
 	maxBatchesInMemory = 12
 	retryReserve       = 10 * time.Second
@@ -44,34 +50,51 @@ const (
 )
 
 type Forwarder struct {
-	cfg     Config
 	client  *http.Client
-	storage storage.Storage
+	url     string
 	header  http.Header
+	storage storage.Storage
+	batcher *batcher.Batcher
 }
 
-type Config struct {
-	IntakeURL                 string
-	StepFunctionsTraceEnabled bool
+type Option func(*Forwarder)
+
+func WithStorage(s storage.Storage) Option {
+	return func(f *Forwarder) {
+		f.storage = s
+	}
 }
 
-func New(cfg Config, version string, client *http.Client, store storage.Storage) *Forwarder {
-	header := http.Header{
-		"DD-EVP-ORIGIN":         []string{"aws_forwarder"},
-		"DD-EVP-ORIGIN-VERSION": []string{version},
-		"Content-Type":          []string{"application/json"},
+func WithStepFunctionsTrace() Option {
+	return func(f *Forwarder) {
+		f.header.Add(stepFunctionsTraceHeader, "true")
+	}
+}
+
+func New(client *http.Client, url, version string, opts ...Option) (*Forwarder, error) {
+	if client == nil {
+		return nil, errors.New("http client is required")
+	}
+	if url == "" {
+		return nil, errors.New("intake url is required")
 	}
 
-	if cfg.StepFunctionsTraceEnabled {
-		header.Add("DD-STEP-FUNCTIONS-TRACE-ENABLED", "true")
+	f := &Forwarder{
+		client: client,
+		url:    url,
+		header: http.Header{
+			evpOriginHeader:        []string{evpOriginHeaderValue},
+			evpOriginVersionHeader: []string{version},
+			"Content-Type":         []string{"application/json"},
+		},
+		batcher: batcher.New(maxLogSize, maxBatchSize, maxLogsPerBatch),
 	}
 
-	return &Forwarder{
-		cfg:     cfg,
-		client:  client,
-		storage: store,
-		header:  header,
+	for _, opt := range opts {
+		opt(f)
 	}
+
+	return f, nil
 }
 
 func (f *Forwarder) Start(
@@ -90,7 +113,7 @@ func (f *Forwarder) Start(
 	batches := make(chan jsontext.Value, maxBatchesInMemory)
 	eg.Go(func() error {
 		defer close(batches)
-		if err := batcher.New(maxLogSize, maxBatchSize, maxLogsPerBatch).Start(ctx, in, batches); err != nil {
+		if err := f.batcher.Start(ctx, in, batches); err != nil {
 			return fmt.Errorf("batch: %w", err)
 		}
 		return nil
@@ -123,15 +146,13 @@ func (f *Forwarder) Start(
 					}
 				}
 
-				if f.storage == nil {
-					continue
-				}
-
-				if err := f.storage.Store(ctx, storage.Batch{Data: batch, StorageTag: storageTag}); err != nil {
+				if err := f.tryStore(ctx, storage.Batch{Data: batch, StorageTag: storageTag}); err != nil {
 					storeErr.set(fmt.Errorf("store: %w", err))
 					continue
 				}
-				stored.Store(true)
+				if f.storage != nil {
+					stored.Store(true)
+				}
 			}
 		})
 	}
@@ -237,11 +258,18 @@ func (f *Forwarder) Retry(ctx context.Context) error {
 	return drainErr.load()
 }
 
+func (f *Forwarder) tryStore(ctx context.Context, batch storage.Batch) error {
+	if f.storage == nil {
+		return nil
+	}
+	return f.storage.Store(ctx, batch)
+}
+
 func (f *Forwarder) send(ctx context.Context, payload jsontext.Value, storageTag string, retry bool) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.cfg.IntakeURL, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.url, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
@@ -251,7 +279,7 @@ func (f *Forwarder) send(ctx context.Context, payload jsontext.Value, storageTag
 		header[storageTagHeader] = []string{storageTag}
 	}
 	if retry {
-		header[ddRetryHeader] = []string{"true"}
+		header[retryHeader] = []string{"true"}
 	}
 	req.Header = header
 

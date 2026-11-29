@@ -78,9 +78,9 @@ func TestForwarder_Start(t *testing.T) {
 				callCount.Add(1)
 
 				assert.Equal(t, "application/json", req.Header.Get("Content-Type"), "Content-Type")
-				assert.Equal(t, "aws_forwarder", req.Header.Get("DD-EVP-ORIGIN"), "DD-EVP-ORIGIN")
-				assert.Equal(t, "test-version", req.Header.Get("DD-EVP-ORIGIN-VERSION"), "DD-EVP-ORIGIN-VERSION")
-				assert.Empty(t, req.Header.Get(ddRetryHeader), ddRetryHeader)
+				assert.Equal(t, evpOriginHeaderValue, req.Header.Get(evpOriginHeader), evpOriginHeader)
+				assert.Equal(t, "test-version", req.Header.Get(evpOriginVersionHeader), evpOriginVersionHeader)
+				assert.Empty(t, req.Header.Get(retryHeader), retryHeader)
 				if tc.storageTag != "" {
 					assert.Equal(t, tc.storageTag, req.Header.Get("DD-STORAGE-TAG"), "DD-STORAGE-TAG")
 				}
@@ -93,7 +93,8 @@ func TestForwarder_Start(t *testing.T) {
 			t.Cleanup(server.Close)
 			client := server.Client()
 			client.Transport = httpclient.NewRetryer(client.Transport)
-			forwarder := New(Config{IntakeURL: server.URL}, "test-version", client, nil)
+			forwarder, err := New(client, server.URL, "test-version")
+			require.NoError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)
 
@@ -105,7 +106,7 @@ func TestForwarder_Start(t *testing.T) {
 			}
 			close(in)
 
-			err := forwarder.Start(ctx, in, tc.storageTag, ToIntake)
+			err = forwarder.Start(ctx, in, tc.storageTag, ToIntake)
 
 			assert.Equal(t, tc.wantCalls, int(callCount.Load()))
 			if tc.wantErr {
@@ -137,16 +138,19 @@ func TestForwarder_StepFunctionsTraceHeader(t *testing.T) {
 
 			var got string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				got = req.Header.Get("DD-STEP-FUNCTIONS-TRACE-ENABLED")
+				got = req.Header.Get(stepFunctionsTraceHeader)
 				w.WriteHeader(http.StatusAccepted)
 			}))
 			t.Cleanup(server.Close)
 			client := server.Client()
 
-			forwarder := New(Config{
-				IntakeURL:                 server.URL,
-				StepFunctionsTraceEnabled: tc.enabled,
-			}, "test-version", client, nil)
+			var opts []Option
+			if tc.enabled {
+				opts = append(opts, WithStepFunctionsTrace())
+			}
+
+			forwarder, err := New(client, server.URL, "test-version", opts...)
+			require.NoError(t, err)
 
 			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)
@@ -359,7 +363,7 @@ func TestForwarder_Retry(t *testing.T) {
 					return
 				}
 
-				assert.Equal(t, "true", req.Header.Get(ddRetryHeader), ddRetryHeader)
+				assert.Equal(t, "true", req.Header.Get(retryHeader), retryHeader)
 
 				if strings.Contains(string(body), "poison") {
 					w.WriteHeader(http.StatusBadRequest)
@@ -520,12 +524,10 @@ func TestForwarder_StartToStorageWithoutStorage(t *testing.T) {
 func newForwarder(t *testing.T, intakeURL string, store storage.Storage) *Forwarder {
 	t.Helper()
 
-	return New(
-		Config{IntakeURL: intakeURL},
-		"test-version",
-		&http.Client{},
-		store,
-	)
+	fwd, err := New(&http.Client{}, intakeURL, "test-version", WithStorage(store))
+	require.NoError(t, err)
+
+	return fwd
 }
 
 func saturatedInput(t *testing.T) chan jsontext.Value {

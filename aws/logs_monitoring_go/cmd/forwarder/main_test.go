@@ -275,9 +275,8 @@ func TestHandleRequestSQSKeepsResponseWhenInvokeTargetsFails(t *testing.T) {
 func newPipeline(t *testing.T, intakeURL string, client *http.Client) pipeline.Pipeline {
 	t.Helper()
 
-	fwd := forwarder.New(forwarder.Config{
-		IntakeURL: intakeURL,
-	}, Version, client, nil)
+	fwd, err := forwarder.New(client, intakeURL, Version)
+	require.NoError(t, err)
 
 	return pipeline.New(handler.Config{}, nil, nil, fwd, nil)
 }
