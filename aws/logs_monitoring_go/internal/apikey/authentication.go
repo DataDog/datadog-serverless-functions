@@ -35,12 +35,23 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 		if i, ok := rt.Source.(Invalidator); ok {
 			i.Invalidate()
 			if newKey, keyErr := rt.Source.Get(req.Context()); keyErr == nil && newKey != key {
-				httpclient.DrainClose(resp)
-
 				req3 := new(http.Request)
 				*req3 = *req
+				if req.Body != nil && req.Body != http.NoBody {
+					if req.GetBody == nil {
+						return resp, err
+					}
+					var bodyErr error
+					req3.Body, bodyErr = req.GetBody()
+					if bodyErr != nil {
+						httpclient.DrainClose(resp)
+						return nil, bodyErr
+					}
+				}
 				req3.Header = req.Header.Clone()
 				req3.Header.Set(authenticationHeader, string(newKey))
+
+				httpclient.DrainClose(resp)
 				return rt.Next.RoundTrip(req3)
 			}
 		}

@@ -7,8 +7,10 @@ package apikey
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -143,6 +145,43 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, int32(1), source.invalidateCalls.Load())
 		assert.Equal(t, []string{"old-key", "new-key"}, gotHeaders)
+	})
+
+	t.Run("retry resends the original body, not a drained one", func(t *testing.T) {
+		t.Parallel()
+
+		var requests int32
+		var gotBodies []string
+		server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			body, err := io.ReadAll(req.Body)
+			require.NoError(t, err)
+			gotBodies = append(gotBodies, string(body))
+
+			if requests == 0 {
+				requests++
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			requests++
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		source := &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeRotatingAPIKeySource("old-key", "new-key")}}
+		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
+
+		req, err := http.NewRequest(http.MethodPost, server.URL, strings.NewReader("payload"))
+		require.NoError(t, err)
+		// Force a fresh connection per attempt: on a reused connection, Transport's
+		// own internal write-race recovery can transparently call GetBody and mask
+		// a body-aliasing bug in our retry path, making the test a false negative.
+		req.Close = true
+
+		resp, err := rt.RoundTrip(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, []string{"payload", "payload"}, gotBodies)
 	})
 
 	t.Run("invalidator with refresh error does not retry", func(t *testing.T) {
