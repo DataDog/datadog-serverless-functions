@@ -30,7 +30,7 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
 		if i, ok := rt.Source.(Invalidator); ok {
 			i.Invalidate()
-			// TODO: update header and retry again
+			// TODO: get API key from source, update header and retry again
 		}
 	}
 
