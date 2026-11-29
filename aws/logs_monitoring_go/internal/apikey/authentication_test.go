@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAuthRoundTripper_RoundTrip(t *testing.T) {
+func TestAuthentifyer_RoundTrip(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
@@ -54,7 +54,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 				w.WriteHeader(tc.statusCode)
 			}))
 
-			rt := &AuthRoundTripper{Source: tc.source, Next: server.Client().Transport}
+			rt := &Authentifyer{Source: tc.source, Next: server.Client().Transport}
 
 			req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 			require.NoError(t, err)
@@ -81,7 +81,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		}))
 
 		source := &fakeAPIKeySource{fn: func(context.Context) (APIKey, error) { return "the-key", nil }}
-		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
 
 		req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 		require.NoError(t, err)
@@ -105,7 +105,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		}))
 
 		source := &fakeAPIKeySource{fn: fakeFailure}
-		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
 
 		req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 		require.NoError(t, err)
@@ -133,7 +133,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		}))
 
 		source := &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeRotatingAPIKeySource("old-key", "new-key")}}
-		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
 
 		req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 		require.NoError(t, err)
@@ -167,9 +167,10 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		}))
 
 		source := &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeRotatingAPIKeySource("old-key", "new-key")}}
-		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
 
 		req, err := http.NewRequest(http.MethodPost, server.URL, strings.NewReader("payload"))
+		require.NoError(t, err)
 		req.Close = true
 
 		resp, err := rt.RoundTrip(req)
@@ -190,7 +191,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		}))
 
 		source := &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeSucceedsThenFailsAPIKeySource("old-key")}}
-		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
 
 		req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 		require.NoError(t, err)

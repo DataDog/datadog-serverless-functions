@@ -19,18 +19,18 @@ var bufferPool = sync.Pool{
 	New: func() any { return new(bytes.Buffer) },
 }
 
-type GzipRoundTripper struct {
+type Gzipper struct {
 	Next http.RoundTripper
 
 	pool sync.Pool
 }
 
-func NewGzipRoundTripper(level int, next http.RoundTripper) http.RoundTripper {
+func NewGzipper(level int, next http.RoundTripper) http.RoundTripper {
 	if level == gzip.NoCompression {
 		return next
 	}
 
-	return &GzipRoundTripper{
+	return &Gzipper{
 		Next: next,
 		pool: sync.Pool{
 			New: func() any {
@@ -41,16 +41,16 @@ func NewGzipRoundTripper(level int, next http.RoundTripper) http.RoundTripper {
 	}
 }
 
-func (rt *GzipRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+func (g *Gzipper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body == nil || req.GetBody == nil {
-		return rt.Next.RoundTrip(req)
+		return g.Next.RoundTrip(req)
 	}
 
 	body, err := req.GetBody()
 	if err != nil {
 		return nil, fmt.Errorf("get body: %w", err)
 	}
-	compressed, err := rt.compress(body)
+	compressed, err := g.compress(body)
 	if closeErr := body.Close(); closeErr != nil {
 		slog.Warn("close body", slog.Any("error", closeErr))
 	}
@@ -68,14 +68,14 @@ func (rt *GzipRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 		return io.NopCloser(bytes.NewReader(compressed)), nil
 	}
 
-	return rt.Next.RoundTrip(req2)
+	return g.Next.RoundTrip(req2)
 }
 
-func (rt *GzipRoundTripper) compress(data io.Reader) ([]byte, error) {
+func (g *Gzipper) compress(data io.Reader) ([]byte, error) {
 	buf := bufferPool.Get().(*bytes.Buffer)
-	gz := rt.pool.Get().(*gzip.Writer)
+	gz := g.pool.Get().(*gzip.Writer)
 	defer bufferPool.Put(buf)
-	defer rt.pool.Put(gz)
+	defer g.pool.Put(gz)
 
 	buf.Reset()
 	gz.Reset(buf)

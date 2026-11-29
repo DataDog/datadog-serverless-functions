@@ -13,14 +13,14 @@ import (
 
 const authenticationHeader = "DD-API-KEY"
 
-type AuthRoundTripper struct {
+type Authentifyer struct {
 	Next http.RoundTripper
 
 	Source APIKeySource
 }
 
-func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	key, err := rt.Source.Get(req.Context())
+func (a *Authentifyer) RoundTrip(req *http.Request) (*http.Response, error) {
+	key, err := a.Source.Get(req.Context())
 	if err != nil {
 		return nil, err
 	}
@@ -30,11 +30,11 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	req2.Header = req.Header.Clone()
 	req2.Header.Set(authenticationHeader, string(key))
 
-	resp, err := rt.Next.RoundTrip(req2)
+	resp, err := a.Next.RoundTrip(req2)
 	if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
-		if i, ok := rt.Source.(Invalidator); ok {
+		if i, ok := a.Source.(Invalidator); ok {
 			i.Invalidate()
-			if newKey, keyErr := rt.Source.Get(req.Context()); keyErr == nil && newKey != key {
+			if newKey, keyErr := a.Source.Get(req.Context()); keyErr == nil && newKey != key {
 				req3 := new(http.Request)
 				*req3 = *req
 				if req.Body != nil && req.Body != http.NoBody {
@@ -52,7 +52,7 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 				req3.Header.Set(authenticationHeader, string(newKey))
 
 				httpclient.DrainClose(resp)
-				return rt.Next.RoundTrip(req3)
+				return a.Next.RoundTrip(req3)
 			}
 		}
 	}
