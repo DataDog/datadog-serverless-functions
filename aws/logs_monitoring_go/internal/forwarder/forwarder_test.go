@@ -6,7 +6,6 @@
 package forwarder
 
 import (
-	"compress/gzip"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -86,7 +85,6 @@ func TestForwarder_Start(t *testing.T) {
 				callCount.Add(1)
 
 				assert.Equal(t, "application/json", req.Header.Get("Content-Type"), "Content-Type")
-				assert.Equal(t, "gzip", req.Header.Get("Content-Encoding"), "Content-Encoding")
 				assert.Equal(t, "aws_forwarder", req.Header.Get("DD-EVP-ORIGIN"), "DD-EVP-ORIGIN")
 				assert.Equal(t, "test-version", req.Header.Get("DD-EVP-ORIGIN-VERSION"), "DD-EVP-ORIGIN-VERSION")
 				assert.Empty(t, req.Header.Get(ddRetryHeader), ddRetryHeader)
@@ -94,21 +92,15 @@ func TestForwarder_Start(t *testing.T) {
 					assert.Equal(t, tc.storageTag, req.Header.Get("DD-STORAGE-TAG"), "DD-STORAGE-TAG")
 				}
 
-				gr, err := gzip.NewReader(req.Body)
-				if !assert.NoError(t, err, "body is not valid gzip") {
-					return
-				}
-				defer func() { _ = gr.Close() }()
-
-				_, err = io.ReadAll(gr)
-				assert.NoError(t, err, "read gzip body")
+				_, err := io.ReadAll(req.Body)
+				assert.NoError(t, err)
 
 				w.WriteHeader(tc.statusCode)
 			}))
 			t.Cleanup(server.Close)
 			client := server.Client()
 			client.Transport = httpclient.WithRetry(client.Transport)
-			forwarder := New(Config{IntakeURL: server.URL, CompressionLevel: gzip.DefaultCompression}, "test-version", client, nil)
+			forwarder := New(Config{IntakeURL: server.URL}, "test-version", client, nil)
 			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)
 
@@ -370,7 +362,7 @@ func TestForwarder_Retry(t *testing.T) {
 				callCount.Add(1)
 
 				body, err := io.ReadAll(req.Body)
-				if !assert.NoError(t, err, "read body") {
+				if !assert.NoError(t, err) {
 					return
 				}
 
@@ -536,7 +528,7 @@ func newForwarder(t *testing.T, intakeURL string, store storage.Storage) *Forwar
 	t.Helper()
 
 	return New(
-		Config{IntakeURL: intakeURL, CompressionLevel: gzip.NoCompression},
+		Config{IntakeURL: intakeURL},
 		"test-version",
 		&http.Client{},
 		store,

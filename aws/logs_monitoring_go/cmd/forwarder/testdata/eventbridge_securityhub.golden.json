@@ -1,7 +1,6 @@
 {
   "headers": {
     "Accept-Encoding": "",
-    "Content-Encoding": "gzip",
     "Content-Length": "",
     "Content-Type": "application/json",
     "Dd-Evp-Origin": "aws_forwarder",

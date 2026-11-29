@@ -68,9 +68,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	client := newAuthenticatedClient(apiKeySource)
+	validationClient := newAuthenticatedClient(apiKeySource)
 
-	if err = apiKey.Validate(ctx, client, cfg.APIURL+validatePath); err != nil {
+	if err = apiKey.Validate(ctx, validationClient, cfg.APIURL+validatePath); err != nil {
 		if !cfg.StoreOnFail {
 			slog.Error("no failed event storage set, validate API key", slog.Any("error", err))
 			os.Exit(1)
@@ -98,11 +98,12 @@ func main() {
 		}
 	}
 
+	logIntakeClient := newLogIntakeClient(apiKeySource, cfg.CompressionLevel)
+
 	fwd := forwarder.New(forwarder.Config{
 		IntakeURL:                 cfg.IntakeURL,
-		CompressionLevel:          cfg.CompressionLevel,
 		StepFunctionsTraceEnabled: cfg.StepFunctionsTraceEnabled,
-	}, Version, client, store)
+	}, Version, logIntakeClient, store)
 
 	p := pipeline.New(
 		newHandlerConfig(&cfg, lambdacontext.FunctionName),
@@ -274,6 +275,15 @@ func newAuthenticatedClient(source apikey.APIKeySource) *http.Client {
 		Transport: &apikey.AuthRoundTripper{
 			Source: source,
 			Next:   httpclient.WithRetry(httpclient.Transport()),
+		},
+	}
+}
+
+func newLogIntakeClient(source apikey.APIKeySource, compressionLevel int) *http.Client {
+	return &http.Client{
+		Transport: &apikey.AuthRoundTripper{
+			Source: source,
+			Next:   httpclient.NewGzipRoundTripper(compressionLevel, httpclient.WithRetry(httpclient.Transport())),
 		},
 	}
 }

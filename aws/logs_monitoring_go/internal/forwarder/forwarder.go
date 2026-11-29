@@ -7,7 +7,6 @@ package forwarder
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,10 +36,6 @@ const (
 	concurrency        = 20
 )
 
-var bufPool = sync.Pool{
-	New: func() any { return new(bytes.Buffer) },
-}
-
 type Delivery int
 
 const (
@@ -50,16 +44,14 @@ const (
 )
 
 type Forwarder struct {
-	cfg      Config
-	client   *http.Client
-	storage  storage.Storage
-	gzipPool *sync.Pool
-	header   http.Header
+	cfg     Config
+	client  *http.Client
+	storage storage.Storage
+	header  http.Header
 }
 
 type Config struct {
 	IntakeURL                 string
-	CompressionLevel          int
 	StepFunctionsTraceEnabled bool
 }
 
@@ -78,13 +70,7 @@ func New(cfg Config, version string, client *http.Client, store storage.Storage)
 		cfg:     cfg,
 		client:  client,
 		storage: store,
-		gzipPool: &sync.Pool{
-			New: func() any {
-				w, _ := gzip.NewWriterLevel(nil, cfg.CompressionLevel)
-				return w
-			},
-		},
-		header: header,
+		header:  header,
 	}
 }
 
@@ -269,25 +255,6 @@ func (f *Forwarder) send(ctx context.Context, payload jsontext.Value, storageTag
 	}
 	req.Header = header
 
-	if f.cfg.CompressionLevel != gzip.NoCompression {
-		compressed, err := f.compress(payload)
-		if err != nil {
-			return fmt.Errorf("compress: %w", err)
-		}
-
-		slog.DebugContext(
-			ctx, "sending batch to intake",
-			slog.Int("original_bytes", len(payload)),
-			slog.Int("compressed_bytes", len(compressed)),
-		)
-		req.Body = io.NopCloser(bytes.NewReader(compressed))
-		req.ContentLength = int64(len(compressed))
-		req.GetBody = func() (io.ReadCloser, error) {
-			return io.NopCloser(bytes.NewReader(compressed)), nil
-		}
-		req.Header.Set("Content-Encoding", "gzip")
-	}
-
 	resp, err := f.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("intake: %w", err)
@@ -300,24 +267,4 @@ func (f *Forwarder) send(ctx context.Context, payload jsontext.Value, storageTag
 	}
 
 	return nil
-}
-
-func (f *Forwarder) compress(payload jsontext.Value) (jsontext.Value, error) {
-	buf := bufPool.Get().(*bytes.Buffer)
-	gz := f.gzipPool.Get().(*gzip.Writer)
-	defer bufPool.Put(buf)
-	defer f.gzipPool.Put(gz)
-
-	buf.Reset()
-	gz.Reset(buf)
-
-	if _, err := gz.Write(payload); err != nil {
-		return nil, err
-	}
-	if err := gz.Close(); err != nil {
-		return nil, err
-	}
-
-	out := bytes.Clone(buf.Bytes())
-	return out, nil
 }

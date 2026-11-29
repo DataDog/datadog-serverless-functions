@@ -6,7 +6,6 @@
 package main
 
 import (
-	"compress/gzip"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -277,8 +276,7 @@ func newPipeline(t *testing.T, intakeURL string, client *http.Client) pipeline.P
 	t.Helper()
 
 	fwd := forwarder.New(forwarder.Config{
-		IntakeURL:        intakeURL,
-		CompressionLevel: gzip.DefaultCompression,
+		IntakeURL: intakeURL,
 	}, Version, client, nil)
 
 	return pipeline.New(handler.Config{}, nil, nil, fwd, nil)

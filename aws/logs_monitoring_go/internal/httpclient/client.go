@@ -48,9 +48,9 @@ func Transport() *http.Transport {
 
 func DrainClose(resp *http.Response) {
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		slog.Warn("draining response body", slog.Any("error", err))
+		slog.Warn("drain body", slog.Any("error", err))
 	}
 	if err := resp.Body.Close(); err != nil {
-		slog.Warn("closing response body", slog.Any("error", err))
+		slog.Warn("close body", slog.Any("error", err))
 	}
 }

@@ -6,7 +6,6 @@
 package pipeline
 
 import (
-	"compress/gzip"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
@@ -37,7 +36,7 @@ func newPipeline(t *testing.T, intakeURL string, store storage.Storage) Pipeline
 	t.Helper()
 
 	fwd := forwarder.New(
-		forwarder.Config{IntakeURL: intakeURL, CompressionLevel: gzip.NoCompression},
+		forwarder.Config{IntakeURL: intakeURL},
 		"test-version",
 		http.DefaultClient,
 		store,

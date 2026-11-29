@@ -6,8 +6,6 @@
 package main
 
 import (
-	"bytes"
-	"compress/gzip"
 	"encoding/json/jsontext"
 	"io"
 	"net/http"
@@ -41,16 +39,6 @@ func newRecorder(t *testing.T) *recorder {
 	rec.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		require.NoError(t, err)
-
-		if r.Header.Get("Content-Encoding") == "gzip" {
-			gr, err := gzip.NewReader(bytes.NewReader(body))
-			require.NoError(t, err)
-
-			body, err = io.ReadAll(gr)
-			require.NoError(t, err)
-
-			require.NoError(t, gr.Close())
-		}
 
 		headers := make(map[string]string)
 		for key, vals := range r.Header {
