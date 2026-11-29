@@ -72,13 +72,6 @@ func WithStepFunctionsTrace() Option {
 }
 
 func New(client *http.Client, url, version string, opts ...Option) (*Forwarder, error) {
-	if client == nil {
-		return nil, errors.New("http client is required")
-	}
-	if url == "" {
-		return nil, errors.New("intake url is required")
-	}
-
 	b, err := batcher.New(maxLogSize, maxBatchSize, maxLogsPerBatch)
 	if err != nil {
 		return nil, fmt.Errorf("batcher: %w", err)
