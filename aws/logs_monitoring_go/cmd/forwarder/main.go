@@ -68,9 +68,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	validationClient := newAuthenticatedClient(apiKeySource)
-
-	if err = apiKey.Validate(ctx, validationClient, cfg.APIURL+validatePath); err != nil {
+	if err = apiKey.Validate(ctx, newAuthenticatedClient(apiKeySource), cfg.APIURL+validatePath); err != nil {
 		if !cfg.StoreOnFail {
 			slog.Error("no failed event storage set, validate API key", slog.Any("error", err))
 			os.Exit(1)
@@ -98,12 +96,10 @@ func main() {
 		}
 	}
 
-	logIntakeClient := newLogIntakeClient(apiKeySource, cfg.CompressionLevel)
-
 	fwd := forwarder.New(forwarder.Config{
 		IntakeURL:                 cfg.IntakeURL,
 		StepFunctionsTraceEnabled: cfg.StepFunctionsTraceEnabled,
-	}, Version, logIntakeClient, store)
+	}, Version, newLogIntakeClient(apiKeySource, cfg.CompressionLevel), store)
 
 	p := pipeline.New(
 		newHandlerConfig(&cfg, lambdacontext.FunctionName),
