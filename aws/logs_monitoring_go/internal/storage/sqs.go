@@ -24,6 +24,7 @@ import (
 
 const (
 	maxSizePerSQSMessage = 1000 * 1024 // Overhead for other attributes than message body
+	maxMessageSize       = 900_000
 	maxNumberOfMessages  = 10
 	polling              = 100
 	visibilityTimeout    = 6 * 60
@@ -66,7 +67,10 @@ func (s *SQS) Store(ctx context.Context, batch Batch) error {
 	out := make(chan jsontext.Value)
 	eg.Go(func() error {
 		defer close(out)
-		b := batcher.New(maxSizePerSQSMessage, maxSizePerSQSMessage, 0)
+		b, err := batcher.New(maxMessageSize, maxSizePerSQSMessage, 0)
+		if err != nil {
+			return fmt.Errorf("batcher: %w", err)
+		}
 		return b.Start(ctx, in, out)
 	})
 

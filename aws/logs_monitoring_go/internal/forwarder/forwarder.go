@@ -79,6 +79,11 @@ func New(client *http.Client, url, version string, opts ...Option) (*Forwarder, 
 		return nil, errors.New("intake url is required")
 	}
 
+	b, err := batcher.New(maxLogSize, maxBatchSize, maxLogsPerBatch)
+	if err != nil {
+		return nil, fmt.Errorf("batcher: %w", err)
+	}
+
 	f := &Forwarder{
 		client: client,
 		url:    url,
@@ -87,7 +92,7 @@ func New(client *http.Client, url, version string, opts ...Option) (*Forwarder, 
 			evpOriginVersionHeader: []string{version},
 			"Content-Type":         []string{"application/json"},
 		},
-		batcher: batcher.New(maxLogSize, maxBatchSize, maxLogsPerBatch),
+		batcher: b,
 	}
 
 	for _, opt := range opts {
