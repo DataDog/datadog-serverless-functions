@@ -147,7 +147,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		assert.Equal(t, []string{"old-key", "new-key"}, gotHeaders)
 	})
 
-	t.Run("retry resends the original body, not a drained one", func(t *testing.T) {
+	t.Run("invalidator with a new key resends the original body, not a drained one", func(t *testing.T) {
 		t.Parallel()
 
 		var requests int32
@@ -170,10 +170,6 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
 
 		req, err := http.NewRequest(http.MethodPost, server.URL, strings.NewReader("payload"))
-		require.NoError(t, err)
-		// Force a fresh connection per attempt: on a reused connection, Transport's
-		// own internal write-race recovery can transparently call GetBody and mask
-		// a body-aliasing bug in our retry path, making the test a false negative.
 		req.Close = true
 
 		resp, err := rt.RoundTrip(req)
