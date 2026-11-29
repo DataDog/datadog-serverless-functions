@@ -277,10 +277,10 @@ func newAuthenticatedClient(source apikey.APIKeySource) *http.Client {
 
 func newLogIntakeClient(source apikey.APIKeySource, compressionLevel int) *http.Client {
 	return &http.Client{
-		Transport: &apikey.AuthRoundTripper{
+		Transport: httpclient.NewGzipRoundTripper(compressionLevel, &apikey.AuthRoundTripper{
 			Source: source,
-			Next:   httpclient.NewGzipRoundTripper(compressionLevel, httpclient.WithRetry(httpclient.Transport())),
-		},
+			Next:   httpclient.WithRetry(httpclient.Transport()),
+		}),
 	}
 }
 

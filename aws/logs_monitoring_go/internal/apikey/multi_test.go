@@ -61,3 +61,54 @@ func TestMultiAPIKeySource_Get(t *testing.T) {
 		})
 	}
 }
+
+func TestMultiAPIKeySource_Invalidate(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		primary       APIKeySource
+		secondary     APIKeySource
+		wantPrimary   int32
+		wantSecondary int32
+	}{
+		"forwards to invalidatable primary": {
+			primary:       &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeSuccess}},
+			secondary:     &fakeAPIKeySource{fn: fakeSuccess},
+			wantPrimary:   1,
+			wantSecondary: 0,
+		},
+		"forwards to invalidatable secondary": {
+			primary:       &fakeAPIKeySource{fn: fakeSuccess},
+			secondary:     &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeSuccess}},
+			wantPrimary:   0,
+			wantSecondary: 1,
+		},
+		"forwards to both when both are invalidatable": {
+			primary:       &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeSuccess}},
+			secondary:     &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeSuccess}},
+			wantPrimary:   1,
+			wantSecondary: 1,
+		},
+		"neither implements Invalidator is safe": {
+			primary:   &fakeAPIKeySource{fn: fakeSuccess},
+			secondary: &fakeAPIKeySource{fn: fakeSuccess},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ks := MultiAPIKeySource{Primary: tc.primary, Secondary: tc.secondary}
+
+			ks.Invalidate()
+
+			if invalidatable, ok := tc.primary.(*fakeInvalidatableAPIKeySource); ok {
+				assert.Equal(t, tc.wantPrimary, invalidatable.invalidateCalls.Load())
+			}
+			if invalidatable, ok := tc.secondary.(*fakeInvalidatableAPIKeySource); ok {
+				assert.Equal(t, tc.wantSecondary, invalidatable.invalidateCalls.Load())
+			}
+		})
+	}
+}

@@ -5,7 +5,11 @@
 
 package apikey
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/httpclient"
+)
 
 const authenticationHeader = "DD-API-KEY"
 
@@ -30,7 +34,15 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
 		if i, ok := rt.Source.(Invalidator); ok {
 			i.Invalidate()
-			// TODO: get API key from source, update header and retry again
+			if newKey, keyErr := rt.Source.Get(req.Context()); keyErr == nil && newKey != key {
+				httpclient.DrainClose(resp)
+
+				req3 := new(http.Request)
+				*req3 = *req
+				req3.Header = req.Header.Clone()
+				req3.Header.Set(authenticationHeader, string(newKey))
+				return rt.Next.RoundTrip(req3)
+			}
 		}
 	}
 

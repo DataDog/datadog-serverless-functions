@@ -55,3 +55,12 @@ func fakeSucceedsThenFailsAPIKeySource(key APIKey) func(context.Context) (APIKey
 		return "", errors.New("")
 	}
 }
+
+func fakeRotatingAPIKeySource(keys ...APIKey) func(context.Context) (APIKey, error) {
+	var calls int
+	return func(context.Context) (APIKey, error) {
+		idx := min(calls, len(keys)-1)
+		calls++
+		return keys[idx], nil
+	}
+}

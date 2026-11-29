@@ -17,3 +17,12 @@ func (ks MultiAPIKeySource) Get(ctx context.Context) (APIKey, error) {
 	}
 	return ks.Secondary.Get(ctx)
 }
+
+func (ks MultiAPIKeySource) Invalidate() {
+	if i, ok := ks.Primary.(Invalidator); ok {
+		i.Invalidate()
+	}
+	if i, ok := ks.Secondary.(Invalidator); ok {
+		i.Invalidate()
+	}
+}
