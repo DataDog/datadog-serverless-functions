@@ -50,14 +50,10 @@ func (rt *GzipRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	if err != nil {
 		return nil, fmt.Errorf("get body: %w", err)
 	}
-	data, err := io.ReadAll(body)
-	if err != nil {
-		return nil, fmt.Errorf("read body: %w", err)
+	compressed, err := rt.compress(body)
+	if closeErr := body.Close(); closeErr != nil {
+		slog.Warn("close body", slog.Any("error", closeErr))
 	}
-	if err := body.Close(); err != nil {
-		slog.Warn("close body", slog.Any("error", err))
-	}
-	compressed, err := rt.compress(data)
 	if err != nil {
 		return nil, fmt.Errorf("compress: %w", err)
 	}
@@ -75,7 +71,7 @@ func (rt *GzipRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	return rt.Next.RoundTrip(req2)
 }
 
-func (rt *GzipRoundTripper) compress(data []byte) ([]byte, error) {
+func (rt *GzipRoundTripper) compress(data io.Reader) ([]byte, error) {
 	buf := bufferPool.Get().(*bytes.Buffer)
 	gz := rt.pool.Get().(*gzip.Writer)
 	defer bufferPool.Put(buf)
@@ -84,7 +80,7 @@ func (rt *GzipRoundTripper) compress(data []byte) ([]byte, error) {
 	buf.Reset()
 	gz.Reset(buf)
 
-	if _, err := gz.Write(data); err != nil {
+	if _, err := io.Copy(gz, data); err != nil {
 		return nil, err
 	}
 	if err := gz.Close(); err != nil {
