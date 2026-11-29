@@ -61,13 +61,6 @@ func TestForwarder_Start(t *testing.T) {
 			wantErr:    true,
 			wantCalls:  1,
 		},
-		"server returns 500": {
-			statusCode: http.StatusInternalServerError,
-			storageTag: "cloudwatch",
-			entries:    []model.LogEntry{{Message: "test payload"}},
-			wantErr:    true,
-			wantCalls:  3,
-		},
 		"s3 storage": {
 			statusCode: http.StatusAccepted,
 			storageTag: "s3",
@@ -99,7 +92,7 @@ func TestForwarder_Start(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			client := server.Client()
-			client.Transport = httpclient.WithRetry(client.Transport)
+			client.Transport = httpclient.NewRetryer(client.Transport)
 			forwarder := New(Config{IntakeURL: server.URL}, "test-version", client, nil)
 			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)

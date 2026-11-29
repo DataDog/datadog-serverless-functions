@@ -7,15 +7,17 @@ package apikey
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestAuthRoundTripper_RoundTrip(t *testing.T) {
+func TestAuthentifyer_RoundTrip(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
@@ -52,7 +54,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 				w.WriteHeader(tc.statusCode)
 			}))
 
-			rt := &AuthRoundTripper{Source: tc.source, Next: server.Client().Transport}
+			rt := &Authentifyer{Source: tc.source, Next: server.Client().Transport}
 
 			req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 			require.NoError(t, err)
@@ -79,7 +81,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		}))
 
 		source := &fakeAPIKeySource{fn: func(context.Context) (APIKey, error) { return "the-key", nil }}
-		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
 
 		req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 		require.NoError(t, err)
@@ -103,7 +105,7 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		}))
 
 		source := &fakeAPIKeySource{fn: fakeFailure}
-		rt := &AuthRoundTripper{Source: source, Next: server.Client().Transport}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
 
 		req, err := http.NewRequest(http.MethodGet, server.URL, nil)
 		require.NoError(t, err)
@@ -112,5 +114,93 @@ func TestAuthRoundTripper_RoundTrip(t *testing.T) {
 		require.Error(t, err)
 		assert.Nil(t, resp)
 		assert.False(t, called)
+	})
+
+	t.Run("401 with invalidator and a new key makes request retried", func(t *testing.T) {
+		t.Parallel()
+
+		var requests int32
+		var gotHeaders []string
+		server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			gotHeaders = append(gotHeaders, req.Header.Get(authenticationHeader))
+			if requests == 0 {
+				requests++
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			requests++
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		source := &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeRotatingAPIKeySource("old-key", "new-key")}}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
+
+		req, err := http.NewRequest(http.MethodGet, server.URL, nil)
+		require.NoError(t, err)
+
+		resp, err := rt.RoundTrip(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, int32(1), source.invalidateCalls.Load())
+		assert.Equal(t, []string{"old-key", "new-key"}, gotHeaders)
+	})
+
+	t.Run("invalidator with a new key resends the original body, not a drained one", func(t *testing.T) {
+		t.Parallel()
+
+		var requests int32
+		var gotBodies []string
+		server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			body, err := io.ReadAll(req.Body)
+			require.NoError(t, err)
+			gotBodies = append(gotBodies, string(body))
+
+			if requests == 0 {
+				requests++
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			requests++
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		source := &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeRotatingAPIKeySource("old-key", "new-key")}}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
+
+		req, err := http.NewRequest(http.MethodPost, server.URL, strings.NewReader("payload"))
+		require.NoError(t, err)
+		req.Close = true
+
+		resp, err := rt.RoundTrip(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, []string{"payload", "payload"}, gotBodies)
+	})
+
+	t.Run("invalidator with refresh error does not retry", func(t *testing.T) {
+		t.Parallel()
+
+		var requests int32
+		server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests++
+			w.WriteHeader(http.StatusForbidden)
+		}))
+
+		source := &fakeInvalidatableAPIKeySource{APIKeySource: &fakeAPIKeySource{fn: fakeSucceedsThenFailsAPIKeySource("old-key")}}
+		rt := &Authentifyer{Source: source, Next: server.Client().Transport}
+
+		req, err := http.NewRequest(http.MethodGet, server.URL, nil)
+		require.NoError(t, err)
+
+		resp, err := rt.RoundTrip(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+
+		assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+		assert.Equal(t, int32(1), requests)
 	})
 }

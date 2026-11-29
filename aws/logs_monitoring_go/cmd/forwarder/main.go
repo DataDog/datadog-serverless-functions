@@ -268,22 +268,22 @@ func newEphemeralAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {
 
 func newAuthenticatedClient(source apikey.APIKeySource) *http.Client {
 	return &http.Client{
-		Transport: &apikey.AuthRoundTripper{
+		Transport: &apikey.Authentifyer{
 			Source: source,
-			Next:   httpclient.WithRetry(httpclient.Transport()),
+			Next:   httpclient.NewRetryer(httpclient.Transport()),
 		},
 	}
 }
 
 func newLogIntakeClient(source apikey.APIKeySource, compressionLevel int) *http.Client {
 	return &http.Client{
-		Transport: &apikey.AuthRoundTripper{
+		Transport: httpclient.NewGzipper(compressionLevel, &apikey.Authentifyer{
 			Source: source,
-			Next:   httpclient.NewGzipRoundTripper(compressionLevel, httpclient.WithRetry(httpclient.Transport())),
-		},
+			Next:   httpclient.NewRetryer(httpclient.Transport()),
+		}),
 	}
 }
 
 func newDelegationClient() *http.Client {
-	return &http.Client{Transport: httpclient.WithRetry(httpclient.Transport())}
+	return &http.Client{Transport: httpclient.NewRetryer(httpclient.Transport())}
 }
