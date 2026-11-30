@@ -10,7 +10,6 @@ import (
 	"encoding/json/v2"
 	"testing"
 
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,33 +18,51 @@ func TestBatch(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
-		items          []jsontext.Value
-		wantBatchItems []int
+		maxItemSize      int
+		maxBatchSize     int
+		maxItemsPerBatch int
+		items            []jsontext.Value
+		want             []int
 	}{
 		"empty": {
-			items:          nil,
-			wantBatchItems: nil,
+			maxItemSize: 100, maxBatchSize: 1000, maxItemsPerBatch: 10,
 		},
 		"single entry": {
-			items:          []jsontext.Value{testutil.GenerateJSONLogs(t, 1024)},
-			wantBatchItems: []int{1},
+			maxItemSize: 100, maxBatchSize: 1000, maxItemsPerBatch: 10,
+			items: []jsontext.Value{jsontext.Value(`{"a":1}`)},
+			want:  []int{1},
 		},
 		"multiple entries, one batch": {
-			items:          []jsontext.Value{testutil.GenerateJSONLogs(t, 1024), testutil.GenerateJSONLogs(t, 1024), testutil.GenerateJSONLogs(t, 1024)},
-			wantBatchItems: []int{3},
+			maxItemSize: 100, maxBatchSize: 1000, maxItemsPerBatch: 10,
+			items: []jsontext.Value{
+				jsontext.Value(`{"a":1}`),
+				jsontext.Value(`{"a":2}`),
+				jsontext.Value(`{"a":3}`),
+			},
+			want: []int{3},
 		},
 		"drop oversized entry": {
-			items:          []jsontext.Value{testutil.GenerateJSONLogs(t, 1*1024*1024+1)},
-			wantBatchItems: nil,
+			maxItemSize: 5, maxBatchSize: 1000, maxItemsPerBatch: 10,
+			items: []jsontext.Value{jsontext.Value(`{"a":1}`)},
+			want:  nil,
 		},
-		"split": {
-			items: func() (items []jsontext.Value) {
-				for range 1001 {
-					items = append(items, testutil.GenerateJSONLog(t, 100))
-				}
-				return
-			}(),
-			wantBatchItems: []int{1000, 1},
+		"splits when the item count limit is reached": {
+			maxItemSize: 100, maxBatchSize: 1000, maxItemsPerBatch: 2,
+			items: []jsontext.Value{
+				jsontext.Value(`{"a":1}`),
+				jsontext.Value(`{"a":2}`),
+				jsontext.Value(`{"a":3}`),
+			},
+			want: []int{2, 1},
+		},
+		"splits when the batch size limit is reached": {
+			maxItemSize: 9, maxBatchSize: 10, maxItemsPerBatch: 10,
+			items: []jsontext.Value{
+				jsontext.Value(`{"a":1}`),
+				jsontext.Value(`{"a":2}`),
+				jsontext.Value(`{"a":3}`),
+			},
+			want: []int{1, 1, 1},
 		},
 	}
 
@@ -53,20 +70,32 @@ func TestBatch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			batcher := New(1*1024*1024, 5*1024*1024, 1000)
-			in := testutil.ToChannel(t, tc.items)
-			out := make(chan jsontext.Value, len(tc.wantBatchItems))
+			batcher, err := New(tc.maxItemSize, tc.maxBatchSize, tc.maxItemsPerBatch)
+			require.NoError(t, err)
 
-			err := batcher.Start(t.Context(), in, out)
+			in := make(chan jsontext.Value, len(tc.items))
+			for _, item := range tc.items {
+				in <- item
+			}
+			close(in)
+			out := make(chan jsontext.Value, len(tc.want))
+
+			err = batcher.Start(t.Context(), in, out)
+			require.NoError(t, err)
 			close(out)
 
-			got := testutil.Drain(t, out)
-			require.NoError(t, err)
-			for i := range len(tc.wantBatchItems) {
-				var gotItems []jsontext.Value
-				_ = json.Unmarshal(got[i], &gotItems)
-				assert.Equal(t, tc.wantBatchItems[i], len(gotItems))
+			var got []jsontext.Value
+			for v := range out {
+				got = append(got, v)
 			}
+
+			var gotCounts []int
+			for _, batch := range got {
+				var items []jsontext.Value
+				_ = json.Unmarshal(batch, &items)
+				gotCounts = append(gotCounts, len(items))
+			}
+			assert.Equal(t, tc.want, gotCounts)
 		})
 	}
 }

@@ -82,12 +82,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	store, err := newStorage(&cfg, s3Client)
-	if err != nil {
-		slog.Error("new storage", slog.Any("error", err))
-		os.Exit(1)
-	}
-
 	var lambdaClient sdkclient.Lambda
 	if cfg.AdditionalTargets != nil {
 		if lambdaClient, err = sdkclient.GetLambda(); err != nil {
@@ -96,10 +90,24 @@ func main() {
 		}
 	}
 
-	fwd := forwarder.New(forwarder.Config{
-		IntakeURL:                 cfg.IntakeURL,
-		StepFunctionsTraceEnabled: cfg.StepFunctionsTraceEnabled,
-	}, Version, newLogIntakeClient(apiKeySource, cfg.CompressionLevel), store)
+	var opts []forwarder.Option
+	if cfg.StoreOnFail {
+		store, err := newStorage(&cfg)
+		if err != nil {
+			slog.Error("new storage", slog.Any("error", err))
+			os.Exit(1)
+		}
+		opts = append(opts, forwarder.WithStorage(store))
+	}
+	if cfg.StepFunctionsTraceEnabled {
+		opts = append(opts, forwarder.WithStepFunctionsTrace())
+	}
+
+	fwd, err := forwarder.New(newLogIntakeClient(apiKeySource, cfg.CompressionLevel), cfg.IntakeURL, Version, opts...)
+	if err != nil {
+		slog.Error("new forwarder", slog.Any("error", err))
+		os.Exit(1)
+	}
 
 	p := pipeline.New(
 		newHandlerConfig(&cfg, lambdacontext.FunctionName),
@@ -112,11 +120,7 @@ func main() {
 	lambda.Start(handleRequest(p, lambdaClient, cfg.AdditionalTargets))
 }
 
-func newStorage(cfg *config.Config, s3Client sdkclient.S3) (storage.Storage, error) {
-	if !cfg.StoreOnFail {
-		return nil, nil
-	}
-
+func newStorage(cfg *config.Config) (storage.Storage, error) {
 	if cfg.SQSQueueURL != "" {
 		sqsClient, err := sdkclient.GetSQS()
 		if err != nil {
@@ -126,6 +130,10 @@ func newStorage(cfg *config.Config, s3Client sdkclient.S3) (storage.Storage, err
 	}
 
 	if cfg.S3BucketName != "" {
+		s3Client, err := sdkclient.GetS3()
+		if err != nil {
+			return nil, fmt.Errorf("s3 client: %w", err)
+		}
 		return storage.NewS3(s3Client, cfg.S3BucketName, lambdacontext.FunctionName), nil
 	}
 
