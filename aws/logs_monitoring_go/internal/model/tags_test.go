@@ -95,3 +95,87 @@ func TestParseTags(t *testing.T) {
 		})
 	}
 }
+
+func TestMaybeExtract(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		content     string
+		wantTags    Tags
+		wantService string
+		wantMessage string
+	}{
+		"empty string": {
+			content: "",
+		},
+		"plain text": {
+			content:     "ERROR something went wrong",
+			wantMessage: "ERROR something went wrong",
+		},
+		"invalid json": {
+			content:     `{not valid json}`,
+			wantMessage: `{not valid json}`,
+		},
+		"json without ddtags": {
+			content:     `{"level":"INFO","msg":"hello"}`,
+			wantMessage: `{"level":"INFO","msg":"hello"}`,
+		},
+		"ddtags is not a string": {
+			content:     `{"ddtags":["tag1","tag2"]}`,
+			wantMessage: `{"ddtags":["tag1","tag2"]}`,
+		},
+		"single tag": {
+			content:     `{"msg":"hello","ddtags":"env:prod"}`,
+			wantTags:    Tags{"env:prod"},
+			wantMessage: `{"msg":"hello"}`,
+		},
+		"multiple tags": {
+			content:     `{"msg":"hello","ddtags":"env:prod,team:backend"}`,
+			wantTags:    Tags{"env:prod", "team:backend"},
+			wantMessage: `{"msg":"hello"}`,
+		},
+		"tags with spaces are cleaned": {
+			content:     `{"msg":"hello","ddtags":"env:prod, team:backend, version:1.0"}`,
+			wantTags:    Tags{"env:prod", "team:backend", "version:1.0"},
+			wantMessage: `{"msg":"hello"}`,
+		},
+		"service tag extracted": {
+			content:     `{"msg":"hello","ddtags":"service:my-app,env:prod"}`,
+			wantTags:    Tags{"env:prod"},
+			wantService: "my-app",
+			wantMessage: `{"msg":"hello"}`,
+		},
+		"service only": {
+			content:     `{"msg":"hello","ddtags":"service:my-app"}`,
+			wantService: "my-app",
+			wantMessage: `{"msg":"hello"}`,
+		},
+		"first service wins": {
+			content:     `{"msg":"hello","ddtags":"service:first,service:second,env:prod"}`,
+			wantTags:    Tags{"env:prod"},
+			wantService: "first",
+			wantMessage: `{"msg":"hello"}`,
+		},
+		"ddtags is empty string": {
+			content:     `{"msg":"hello","ddtags":""}`,
+			wantMessage: `{"msg":"hello"}`,
+		},
+		"ddtags only field in json": {
+			content:     `{"ddtags":"env:prod"}`,
+			wantTags:    Tags{"env:prod"},
+			wantMessage: `{}`,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			gotTags, gotService, gotMessage := maybeExtract(tc.content)
+
+			assert.Equal(t, tc.wantTags, gotTags)
+			assert.Equal(t, tc.wantService, gotService)
+			assert.Equal(t, tc.wantMessage, gotMessage)
+		})
+	}
+}

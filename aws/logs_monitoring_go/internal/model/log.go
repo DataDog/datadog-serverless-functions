@@ -44,10 +44,18 @@ func (l *Log) Clone() Log {
 }
 
 func (l *Log) SetMessage(content string) {
-	tags, service, message := extractFromMessage(content)
+	tags, service, message := maybeExtract(content)
 	l.Message = message
 	l.Tags = slices.Concat(tags, l.Tags)
 	l.Service = cmp.Or(service, l.Service)
+}
+
+func (l *Log) SetSource(source Source) {
+	l.Source = cmp.Or(l.Source, source)
+}
+
+func (l *Log) SetService(service string) {
+	l.Service = cmp.Or(l.Service, service, string(l.Source))
 }
 
 func (l *Log) SetLambdaOrigin(arn, version string) {
