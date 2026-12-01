@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -178,8 +179,13 @@ func newHandlerConfig(cfg *config.Config, functionName string) handler.Config {
 	tags.Add(model.ForwarderNameKey, strings.ToLower(functionName))
 	tags.Add(model.ForwarderVersionKey, Version)
 
+	base := model.NewLog()
+	base.Service = service
+	base.Source = handler.CustomSource(cfg.Source)
+	base.Tags = slices.Clip(tags)
+
 	return handler.Config{
-		Template:            handler.NewTemplate(service, handler.CustomSource(cfg.Source), tags),
+		Base:                base,
 		S3MultilineLogRegex: cfg.S3MultilineLogRegex,
 	}
 }

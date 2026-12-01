@@ -3,14 +3,13 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-Present Datadog, Inc.
 
-package handler
+package model
 
 import (
 	"encoding/json/v2"
 	"strings"
 	"testing"
 
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -19,7 +18,7 @@ func TestExtractFromMessage(t *testing.T) {
 
 	tests := map[string]struct {
 		message     string
-		wantTags    model.Tags
+		wantTags    Tags
 		wantService string
 		wantMessage string
 	}{
@@ -55,25 +54,25 @@ func TestExtractFromMessage(t *testing.T) {
 		},
 		"single tag": {
 			message:     `{"msg":"hello","ddtags":"env:prod"}`,
-			wantTags:    model.Tags{"env:prod"},
+			wantTags:    Tags{"env:prod"},
 			wantService: "",
 			wantMessage: `{"msg":"hello"}`,
 		},
 		"multiple tags": {
 			message:     `{"msg":"hello","ddtags":"env:prod,team:backend"}`,
-			wantTags:    model.Tags{"env:prod", "team:backend"},
+			wantTags:    Tags{"env:prod", "team:backend"},
 			wantService: "",
 			wantMessage: `{"msg":"hello"}`,
 		},
 		"tags with spaces are cleaned": {
 			message:     `{"msg":"hello","ddtags":"env:prod, team:backend, version:1.0"}`,
-			wantTags:    model.Tags{"env:prod", "team:backend", "version:1.0"},
+			wantTags:    Tags{"env:prod", "team:backend", "version:1.0"},
 			wantService: "",
 			wantMessage: `{"msg":"hello"}`,
 		},
 		"service tag extracted": {
 			message:     `{"msg":"hello","ddtags":"service:my-app,env:prod"}`,
-			wantTags:    model.Tags{"env:prod"},
+			wantTags:    Tags{"env:prod"},
 			wantService: "my-app",
 			wantMessage: `{"msg":"hello"}`,
 		},
@@ -85,7 +84,7 @@ func TestExtractFromMessage(t *testing.T) {
 		},
 		"first service wins": {
 			message:     `{"msg":"hello","ddtags":"service:first,service:second,env:prod"}`,
-			wantTags:    model.Tags{"env:prod"},
+			wantTags:    Tags{"env:prod"},
 			wantService: "first",
 			wantMessage: `{"msg":"hello"}`,
 		},
@@ -97,7 +96,7 @@ func TestExtractFromMessage(t *testing.T) {
 		},
 		"ddtags only field in json": {
 			message:     `{"ddtags":"env:prod"}`,
-			wantTags:    model.Tags{"env:prod"},
+			wantTags:    Tags{"env:prod"},
 			wantService: "",
 			wantMessage: `{}`,
 		},
@@ -142,8 +141,8 @@ func FuzzExtractFromMessage(f *testing.F) {
 		if outMessage != message {
 			var parsed map[string]any
 			assert.NoError(t, json.Unmarshal([]byte(outMessage), &parsed), "output message is not valid JSON")
-			_, ok := parsed[model.TagsJSONKey]
-			assert.False(t, ok, "output message still contains %q key", model.TagsJSONKey)
+			_, ok := parsed[TagsJSONKey]
+			assert.False(t, ok, "output message still contains %q key", TagsJSONKey)
 		}
 
 		for _, tag := range tags {

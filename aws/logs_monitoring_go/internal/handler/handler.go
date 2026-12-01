@@ -25,7 +25,7 @@ type Handler interface {
 }
 
 type Config struct {
-	Template            Template
+	Base                model.Log
 	S3MultilineLogRegex *regexp.Regexp
 }
 
@@ -56,17 +56,17 @@ func New(hcfg Config, origin model.LambdaOrigin, scrub *scrubber.Scrubber, filte
 
 type baseHandler struct {
 	cfg      *Config
-	tmpl     Template
+	base     model.Log
 	origin   model.LambdaOrigin
 	scrubber *scrubber.Scrubber
 	filterer *filterer.Filterer
 }
 
 func newBase(cfg *Config, origin model.LambdaOrigin, scrub *scrubber.Scrubber, filter *filterer.Filterer) baseHandler {
-	return baseHandler{cfg: cfg, tmpl: cfg.Template, origin: origin, scrubber: scrub, filterer: filter}
+	return baseHandler{cfg: cfg, base: cfg.Base, origin: origin, scrubber: scrub, filterer: filter}
 }
 
-func (h *baseHandler) emit(ctx context.Context, out chan<- jsontext.Value, entry model.LogEntry) error {
+func (h *baseHandler) emit(ctx context.Context, out chan<- jsontext.Value, entry model.Log) error {
 	item, err := json.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("marshal log entry: %w", err)

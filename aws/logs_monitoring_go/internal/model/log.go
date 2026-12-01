@@ -5,6 +5,11 @@
 
 package model
 
+import (
+	"cmp"
+	"slices"
+)
+
 const (
 	sourceCategory = "aws"
 
@@ -13,7 +18,7 @@ const (
 
 type Source string
 
-type LogEntry struct {
+type Log struct {
 	Host           string    `json:"host,omitzero"`
 	ID             string    `json:"id,omitzero"`
 	Timestamp      int64     `json:"timestamp,omitzero"`
@@ -22,12 +27,35 @@ type LogEntry struct {
 	Source         Source    `json:"ddsource"`
 	SourceCategory string    `json:"ddsourcecategory"`
 	Tags           Tags      `json:"ddtags"`
-	Metadata       any       `json:"aws"`
+	Origin         Origin    `json:"aws"`
 	Lambda         LambdaLog `json:"lambda,omitzero"`
 }
 
-func NewLogEntry() LogEntry {
-	return LogEntry{
+func NewLog() Log {
+	return Log{
 		SourceCategory: sourceCategory,
 	}
+}
+
+func (l *Log) Clone() Log {
+	out := *l
+	out.Tags = slices.Clip(out.Tags)
+	return out
+}
+
+func (l *Log) SetMessage(content string) {
+	tags, service, message := extractFromMessage(content)
+	l.Message = message
+	l.Tags = slices.Concat(tags, l.Tags)
+	l.Service = cmp.Or(service, l.Service)
+}
+
+func (l *Log) SetCloudwatchOrigin(logGroup, logStream, owner string) {
+	l.Origin.Cloudwatch = CloudwatchOrigin{LogGroup: logGroup, LogStream: logStream, Owner: owner}
+	l.Origin.S3 = S3Origin{}
+}
+
+func (l *Log) SetS3Origin(bucket, key string) {
+	l.Origin.S3 = S3Origin{Bucket: bucket, Key: key}
+	l.Origin.Cloudwatch = CloudwatchOrigin{}
 }

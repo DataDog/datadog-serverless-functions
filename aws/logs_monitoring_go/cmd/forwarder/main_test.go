@@ -170,7 +170,7 @@ func TestNewHandlerConfig(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			entry := newHandlerConfig(&tc.cfg, "My-Forwarder").Template.NewEntry()
+			entry := newHandlerConfig(&tc.cfg, "My-Forwarder").Base
 
 			require.Equal(t, tc.wantService, entry.Service)
 			require.Equal(t, model.Source(tc.cfg.Source), entry.Source)
@@ -278,5 +278,5 @@ func newPipeline(t *testing.T, intakeURL string, client *http.Client) pipeline.P
 	fwd, err := forwarder.New(client, intakeURL, Version)
 	require.NoError(t, err)
 
-	return pipeline.New(handler.Config{}, nil, nil, fwd, nil)
+	return pipeline.New(handler.Config{Base: model.NewLog()}, nil, nil, fwd, nil)
 }

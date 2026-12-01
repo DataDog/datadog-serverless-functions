@@ -3,18 +3,16 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-Present Datadog, Inc.
 
-package handler
+package model
 
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
-
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 )
 
-func extractFromMessage(message string) (model.Tags, string, string) {
-	if !strings.Contains(message, model.TagsJSONKey) {
+func extractFromMessage(message string) (Tags, string, string) {
+	if !strings.Contains(message, TagsJSONKey) {
 		return nil, "", message
 	}
 
@@ -23,7 +21,7 @@ func extractFromMessage(message string) (model.Tags, string, string) {
 		return nil, "", message
 	}
 
-	ddtagsRaw, ok := fields[model.TagsJSONKey]
+	ddtagsRaw, ok := fields[TagsJSONKey]
 	if !ok {
 		return nil, "", message
 	}
@@ -35,14 +33,14 @@ func extractFromMessage(message string) (model.Tags, string, string) {
 
 	ddtagsStr = strings.ReplaceAll(ddtagsStr, " ", "")
 
-	var tags model.Tags
+	var tags Tags
 	var service string
-	for tag := range strings.SplitSeq(ddtagsStr, model.TagSeparator) {
+	for tag := range strings.SplitSeq(ddtagsStr, TagSeparator) {
 		if tag == "" {
 			continue
 		}
 
-		v, found := model.CutKey(tag, model.ServiceKey)
+		v, found := CutKey(tag, ServiceKey)
 		if found {
 			if service == "" {
 				service = v
@@ -53,7 +51,7 @@ func extractFromMessage(message string) (model.Tags, string, string) {
 		tags = append(tags, tag)
 	}
 
-	delete(fields, model.TagsJSONKey)
+	delete(fields, TagsJSONKey)
 
 	newMessage, err := json.Marshal(fields)
 	if err != nil {

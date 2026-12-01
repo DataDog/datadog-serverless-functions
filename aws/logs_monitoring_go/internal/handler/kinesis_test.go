@@ -9,6 +9,7 @@ import (
 	"encoding/json/jsontext"
 	"testing"
 
+	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,7 +78,7 @@ func TestKinesisHandler_Handle(t *testing.T) {
 			t.Parallel()
 
 			out := make(chan jsontext.Value, tc.wantN)
-			handler := &kinesisHandler{baseHandler: newBase(&Config{}, testutil.LambdaOrigin(), nil, nil)}
+			handler := &kinesisHandler{baseHandler: newBase(&Config{Base: model.NewLog()}, testutil.LambdaOrigin(), nil, nil)}
 
 			err := handler.Handle(ctx, tc.event, out)
 			close(out)

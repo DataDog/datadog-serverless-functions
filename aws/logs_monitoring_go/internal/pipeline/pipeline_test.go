@@ -38,7 +38,7 @@ func newPipeline(t *testing.T, intakeURL string, store storage.Storage) Pipeline
 	fwd, err := forwarder.New(http.DefaultClient, intakeURL, "test-version", forwarder.WithStorage(store))
 	require.NoError(t, err)
 
-	return New(handler.Config{}, nil, nil, fwd, nil)
+	return New(handler.Config{Base: model.NewLog()}, nil, nil, fwd, nil)
 }
 
 func TestPipelineStartSQS(t *testing.T) {
