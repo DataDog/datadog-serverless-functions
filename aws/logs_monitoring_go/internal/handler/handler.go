@@ -25,12 +25,12 @@ type Handler interface {
 }
 
 type Config struct {
-	Template            Template
+	Base                model.Log
 	S3MultilineLogRegex *regexp.Regexp
 }
 
-func New(hcfg Config, origin model.LambdaOrigin, scrub *scrubber.Scrubber, filter *filterer.Filterer, s3Client sdkclient.S3, ct parser.ContentType) (Handler, error) {
-	base := newBase(&hcfg, origin, scrub, filter)
+func New(hcfg Config, scrub *scrubber.Scrubber, filter *filterer.Filterer, s3Client sdkclient.S3, ct parser.ContentType) (Handler, error) {
+	base := newBase(&hcfg, scrub, filter)
 
 	switch ct {
 
@@ -56,17 +56,16 @@ func New(hcfg Config, origin model.LambdaOrigin, scrub *scrubber.Scrubber, filte
 
 type baseHandler struct {
 	cfg      *Config
-	tmpl     Template
-	origin   model.LambdaOrigin
+	base     model.Log
 	scrubber *scrubber.Scrubber
 	filterer *filterer.Filterer
 }
 
-func newBase(cfg *Config, origin model.LambdaOrigin, scrub *scrubber.Scrubber, filter *filterer.Filterer) baseHandler {
-	return baseHandler{cfg: cfg, tmpl: cfg.Template, origin: origin, scrubber: scrub, filterer: filter}
+func newBase(cfg *Config, scrub *scrubber.Scrubber, filter *filterer.Filterer) baseHandler {
+	return baseHandler{cfg: cfg, base: cfg.Base, scrubber: scrub, filterer: filter}
 }
 
-func (h *baseHandler) emit(ctx context.Context, out chan<- jsontext.Value, entry model.LogEntry) error {
+func (h *baseHandler) emit(ctx context.Context, out chan<- jsontext.Value, entry model.Log) error {
 	item, err := json.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("marshal log entry: %w", err)

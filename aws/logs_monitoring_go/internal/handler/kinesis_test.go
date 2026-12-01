@@ -77,7 +77,7 @@ func TestKinesisHandler_Handle(t *testing.T) {
 			t.Parallel()
 
 			out := make(chan jsontext.Value, tc.wantN)
-			handler := &kinesisHandler{baseHandler: newBase(&Config{}, testutil.LambdaOrigin(), nil, nil)}
+			handler := &kinesisHandler{baseHandler: newBase(&Config{Base: testutil.NewBase("", "", nil)}, nil, nil)}
 
 			err := handler.Handle(ctx, tc.event, out)
 			close(out)

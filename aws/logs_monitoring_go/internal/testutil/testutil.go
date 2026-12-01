@@ -13,6 +13,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,15 @@ func LambdaContext(t *testing.T) context.Context {
 
 func LambdaOrigin() model.LambdaOrigin {
 	return model.LambdaOrigin{ARN: ARN}
+}
+
+func NewBase(service string, source model.Source, tags model.Tags) model.Log {
+	base := model.NewLog()
+	base.Service = service
+	base.Source = source
+	base.Tags = slices.Clip(tags)
+	base.Origin.LambdaOrigin = LambdaOrigin()
+	return base
 }
 
 func MustGzip(t *testing.T, data []byte) []byte {
@@ -166,7 +176,7 @@ func Drain[T any](t *testing.T, ch <-chan T) (values []T) {
 	return values
 }
 
-func AssertJSONEntries(t *testing.T, want []model.LogEntry, got []jsontext.Value) {
+func AssertJSONEntries(t *testing.T, want []model.Log, got []jsontext.Value) {
 	t.Helper()
 
 	require.Len(t, got, len(want))

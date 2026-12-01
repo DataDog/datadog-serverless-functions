@@ -44,7 +44,7 @@ func (h *eventBridgeHandler) eventBridge(ctx context.Context, event jsontext.Val
 	}
 
 	entry := h.newEntry(source)
-	entry.Message = message
+	entry.SetMessage(message)
 
 	return h.emit(ctx, out, entry)
 }
@@ -62,7 +62,7 @@ func (h *eventBridgeHandler) securityHub(ctx context.Context, event jsontext.Val
 		}
 
 		entry := base
-		entry.Message = message
+		entry.SetMessage(message)
 
 		if err := h.emit(ctx, out, entry); err != nil {
 			return err
@@ -71,11 +71,10 @@ func (h *eventBridgeHandler) securityHub(ctx context.Context, event jsontext.Val
 	return nil
 }
 
-func (h *eventBridgeHandler) newEntry(source model.Source) model.LogEntry {
-	entry := h.tmpl.NewEntry()
+func (h *eventBridgeHandler) newEntry(source model.Source) model.Log {
+	entry := h.base
 	entry.Source = cmp.Or(entry.Source, source)
 	entry.Service = cmp.Or(entry.Service, string(entry.Source))
-	entry.Metadata = h.origin
 	return entry
 }
 

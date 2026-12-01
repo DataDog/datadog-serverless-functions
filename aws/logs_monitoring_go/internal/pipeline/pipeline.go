@@ -15,7 +15,6 @@ import (
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/filterer"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/forwarder"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/handler"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/parser"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/scrubber"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/sdkclient"
@@ -28,7 +27,6 @@ type Result struct {
 }
 
 type Pipeline struct {
-	hcfg      handler.Config
 	scrubber  *scrubber.Scrubber
 	filterer  *filterer.Filterer
 	forwarder *forwarder.Forwarder
@@ -36,14 +34,12 @@ type Pipeline struct {
 }
 
 func New(
-	hcfg handler.Config,
 	scrub *scrubber.Scrubber,
 	filter *filterer.Filterer,
 	fwd *forwarder.Forwarder,
 	s3Client sdkclient.S3,
 ) Pipeline {
 	return Pipeline{
-		hcfg:      hcfg,
 		scrubber:  scrub,
 		filterer:  filter,
 		forwarder: fwd,
@@ -51,14 +47,14 @@ func New(
 	}
 }
 
-func (p Pipeline) Start(ctx context.Context, origin model.LambdaOrigin, awsevent jsontext.Value) (Result, error) {
+func (p Pipeline) Start(ctx context.Context, hcfg handler.Config, awsevent jsontext.Value) (Result, error) {
 	if parser.IsSQS(awsevent) {
 		events, err := parser.SQS(awsevent)
 		if err != nil {
 			return Result{}, err
 		}
 
-		return p.startSQS(ctx, origin, events), nil
+		return p.startSQS(ctx, hcfg, events), nil
 	}
 
 	event, err := parser.Parse(awsevent)
@@ -71,10 +67,10 @@ func (p Pipeline) Start(ctx context.Context, origin model.LambdaOrigin, awsevent
 		return Result{}, p.forwarder.Retry(ctx)
 	}
 
-	return Result{}, p.run(ctx, origin, event, forwarder.ToIntake)
+	return Result{}, p.run(ctx, hcfg, event, forwarder.ToIntake)
 }
 
-func (p Pipeline) startSQS(ctx context.Context, origin model.LambdaOrigin, events []parser.SQSEvent) Result {
+func (p Pipeline) startSQS(ctx context.Context, hcfg handler.Config, events []parser.SQSEvent) Result {
 	result := Result{SQSBatch: true}
 
 	requeue := func(unprocessed ...parser.SQSEvent) {
@@ -87,7 +83,7 @@ func (p Pipeline) startSQS(ctx context.Context, origin model.LambdaOrigin, event
 	for i, event := range events {
 		err := event.Err
 		if err == nil {
-			err = p.run(ctx, origin, event.Event, delivery)
+			err = p.run(ctx, hcfg, event.Event, delivery)
 		}
 		if err == nil {
 			continue
@@ -137,7 +133,7 @@ func (p Pipeline) startSQS(ctx context.Context, origin model.LambdaOrigin, event
 
 func (p Pipeline) run(
 	ctx context.Context,
-	origin model.LambdaOrigin,
+	hcfg handler.Config,
 	event parser.Event,
 	delivery forwarder.Delivery,
 ) error {
@@ -148,7 +144,7 @@ func (p Pipeline) run(
 	entries := make(chan jsontext.Value)
 	eg.Go(func() error {
 		defer close(entries)
-		h, err := handler.New(p.hcfg, origin, p.scrubber, p.filterer, p.s3Client, event.ContentType)
+		h, err := handler.New(hcfg, p.scrubber, p.filterer, p.s3Client, event.ContentType)
 		if err != nil {
 			return fmt.Errorf("new handler: %w", err)
 		}

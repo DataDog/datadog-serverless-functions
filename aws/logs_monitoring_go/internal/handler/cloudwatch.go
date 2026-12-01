@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
@@ -100,26 +99,18 @@ func (h *cloudwatchHandler) handleCloudwatchData(ctx context.Context, cwData eve
 	return nil
 }
 
-func (h *cloudwatchHandler) newCloudwatchBaseEntry(data events.CloudwatchLogsData) model.LogEntry {
+func (h *cloudwatchHandler) newCloudwatchBaseEntry(data events.CloudwatchLogsData) model.Log {
 	logGroup := data.LogGroup
 	logStream := data.LogStream
-	metadata := model.CloudwatchMetadata{
-		LambdaOrigin: h.origin,
-		Origin: model.CloudwatchOrigin{
-			LogGroup:  logGroup,
-			LogStream: logStream,
-			Owner:     data.Owner,
-		},
-	}
 	source := cloudWatchSource(strings.ToLower(logGroup), logStream)
 
-	entry := h.tmpl.NewEntry()
+	entry := h.base.Clone()
 	entry.Source = cmp.Or(entry.Source, source)
 	entry.Host = logGroup
-	entry.Metadata = metadata
+	entry.SetCloudwatchOrigin(logGroup, logStream, data.Owner)
 
 	if entry.Source == sourceLambda {
-		enrichLambdaLog(&entry, h.origin.ARN, logGroup, logStream)
+		enrichLambdaLog(&entry, entry.Origin.ARN, logGroup, logStream)
 		if !entry.Tags.Has(model.EnvKey) {
 			entry.Tags.Add(model.EnvKey, "none")
 		}
@@ -128,12 +119,9 @@ func (h *cloudwatchHandler) newCloudwatchBaseEntry(data events.CloudwatchLogsDat
 	return entry
 }
 
-func (h *cloudwatchHandler) newCloudwatchLogEntry(event events.CloudwatchLogsLogEvent, entry model.LogEntry) model.LogEntry {
-	tags, service, message := extractFromMessage(event.Message)
-
-	entry.Service = cmp.Or(service, entry.Service, string(entry.Source))
-	entry.Tags = slices.Concat(tags, entry.Tags)
-	entry.Message = message
+func (h *cloudwatchHandler) newCloudwatchLogEntry(event events.CloudwatchLogsLogEvent, entry model.Log) model.Log {
+	entry.SetMessage(event.Message)
+	entry.Service = cmp.Or(entry.Service, string(entry.Source))
 	entry.ID = event.ID
 	entry.Timestamp = event.Timestamp
 

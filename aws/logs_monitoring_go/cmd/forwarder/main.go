@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -110,14 +111,15 @@ func main() {
 	}
 
 	p := pipeline.New(
-		newHandlerConfig(&cfg, lambdacontext.FunctionName),
 		scrubber.New(cfg.ScrubbingRegex, cfg.ScrubbingReplacement, cfg.ScrubIP, cfg.ScrubEmail),
 		filterer.New(cfg.FilterInclude, cfg.FilterExclude),
 		fwd,
 		s3Client,
 	)
 
-	lambda.Start(handleRequest(p, lambdaClient, cfg.AdditionalTargets))
+	hcfg := newHandlerConfig(&cfg)
+
+	lambda.Start(handleRequest(p, hcfg, lambdaClient, cfg.AdditionalTargets))
 }
 
 func newStorage(cfg *config.Config) (storage.Storage, error) {
@@ -140,7 +142,7 @@ func newStorage(cfg *config.Config) (storage.Storage, error) {
 	return nil, nil
 }
 
-func handleRequest(p pipeline.Pipeline, lambdaClient sdkclient.Lambda, targets []string) func(ctx context.Context, awsevent jsontext.Value) (any, error) {
+func handleRequest(p pipeline.Pipeline, hcfg handler.Config, lambdaClient sdkclient.Lambda, targets []string) func(ctx context.Context, awsevent jsontext.Value) (any, error) {
 	return func(ctx context.Context, awsevent jsontext.Value) (any, error) {
 		slog.DebugContext(ctx, "invocation start", slog.String("event", string(awsevent)))
 
@@ -153,7 +155,9 @@ func handleRequest(p pipeline.Pipeline, lambdaClient sdkclient.Lambda, targets [
 			})
 		}
 
-		result, pipelineErr := p.Start(ctx, lambdaOrigin(ctx), awsevent)
+		hcfg.Base.SetLambdaOrigin(lambdaOrigin(ctx))
+
+		result, pipelineErr := p.Start(ctx, hcfg, awsevent)
 
 		wg.Wait()
 
@@ -169,17 +173,22 @@ func handleRequest(p pipeline.Pipeline, lambdaClient sdkclient.Lambda, targets [
 	}
 }
 
-func newHandlerConfig(cfg *config.Config, functionName string) handler.Config {
+func newHandlerConfig(cfg *config.Config) handler.Config {
 	service, tags := model.ParseTags(cfg.Tags)
 
 	if cfg.Source != "" {
 		tags.Add(model.SourceOverriddenKey, "true")
 	}
-	tags.Add(model.ForwarderNameKey, strings.ToLower(functionName))
+	tags.Add(model.ForwarderNameKey, strings.ToLower(lambdacontext.FunctionName))
 	tags.Add(model.ForwarderVersionKey, Version)
 
+	base := model.NewLog()
+	base.Service = service
+	base.Source = handler.CustomSource(cfg.Source)
+	base.Tags = slices.Clip(tags)
+
 	return handler.Config{
-		Template:            handler.NewTemplate(service, handler.CustomSource(cfg.Source), tags),
+		Base:                base,
 		S3MultilineLogRegex: cfg.S3MultilineLogRegex,
 	}
 }
@@ -193,18 +202,14 @@ func sqsResponse(unprocessed []string) events.SQSEventResponse {
 	return response
 }
 
-func lambdaOrigin(ctx context.Context) model.LambdaOrigin {
-	var origin model.LambdaOrigin
-
+func lambdaOrigin(ctx context.Context) (arn, version string) {
 	if lambdacontext.FunctionVersion != "$LATEST" {
-		origin.Version = lambdacontext.FunctionVersion
+		version = lambdacontext.FunctionVersion
 	}
-
 	if lc, ok := lambdacontext.FromContext(ctx); ok {
-		origin.ARN = lc.InvokedFunctionArn
+		arn = lc.InvokedFunctionArn
 	}
-
-	return origin
+	return arn, version
 }
 
 func newAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {

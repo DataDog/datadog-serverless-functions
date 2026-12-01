@@ -24,42 +24,42 @@ func TestSNSHandler_Handle(t *testing.T) {
 	tests := map[string]struct {
 		event jsontext.Value
 		cfg   *Config
-		want  []model.LogEntry
+		want  []model.Log
 	}{
 		"basic event": {
 			event: snsEvent,
-			cfg:   &Config{},
-			want: []model.LogEntry{
+			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
+			want: []model.Log{
 				{
 					Message:        string(snsEvent),
 					Source:         "sns",
 					SourceCategory: "aws",
-					Metadata:       testutil.LambdaOrigin(),
+					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
 				},
 			},
 		},
 		"custom source override": {
 			event: snsEvent,
-			cfg:   &Config{Template: NewTemplate("", "custom-source", nil)},
-			want: []model.LogEntry{
+			cfg:   &Config{Base: testutil.NewBase("", "custom-source", nil)},
+			want: []model.Log{
 				{
 					Message:        string(snsEvent),
 					Source:         "custom-source",
 					SourceCategory: "aws",
-					Metadata:       testutil.LambdaOrigin(),
+					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
 				},
 			},
 		},
 		"custom service override": {
 			event: snsEvent,
-			cfg:   &Config{Template: NewTemplate("my-svc", "", nil)},
-			want: []model.LogEntry{
+			cfg:   &Config{Base: testutil.NewBase("my-svc", "", nil)},
+			want: []model.Log{
 				{
 					Message:        string(snsEvent),
 					Source:         "sns",
 					SourceCategory: "aws",
 					Service:        "my-svc",
-					Metadata:       testutil.LambdaOrigin(),
+					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
 				},
 			},
 		},
@@ -69,7 +69,7 @@ func TestSNSHandler_Handle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := &snsHandler{baseHandler: newBase(tc.cfg, testutil.LambdaOrigin(), nil, nil)}
+			handler := &snsHandler{baseHandler: newBase(tc.cfg, nil, nil)}
 			out := make(chan jsontext.Value, len(tc.want))
 
 			err := handler.Handle(ctx, tc.event, out)

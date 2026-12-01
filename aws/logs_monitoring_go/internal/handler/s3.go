@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"slices"
 	"strings"
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
@@ -129,15 +128,11 @@ func (h *s3Handler) S3(ctx context.Context, out chan<- jsontext.Value, r io.Read
 			continue
 		}
 
-		tags, service, message := extractFromMessage(message)
-		if h.filterer.ShouldExclude(message) {
+		entry := base
+		entry.SetMessage(message)
+		if h.filterer.ShouldExclude(entry.Message) {
 			continue
 		}
-
-		entry := base
-		entry.Message = message
-		entry.Service = cmp.Or(service, entry.Service)
-		entry.Tags = slices.Concat(tags, entry.Tags)
 
 		if err := h.emit(ctx, out, entry); err != nil {
 			return err
@@ -159,7 +154,7 @@ func (h *s3Handler) WAF(ctx context.Context, out chan<- jsontext.Value, r io.Rea
 		}
 
 		entry := base
-		entry.Message = message
+		entry.SetMessage(message)
 
 		if err := h.emit(ctx, out, entry); err != nil {
 			return err
@@ -180,7 +175,7 @@ func (h *s3Handler) CloudTrail(ctx context.Context, out chan<- jsontext.Value, r
 
 		entry := base
 		entry.Host = cloudtrailHost(message)
-		entry.Message = message
+		entry.SetMessage(message)
 
 		if err := h.emit(ctx, out, entry); err != nil {
 			return err
@@ -189,19 +184,13 @@ func (h *s3Handler) CloudTrail(ctx context.Context, out chan<- jsontext.Value, r
 	return nil
 }
 
-func (h *s3Handler) newBaseEntry(eventRecord events.S3EventRecord) model.LogEntry {
+func (h *s3Handler) newBaseEntry(eventRecord events.S3EventRecord) model.Log {
 	source := s3Source(eventRecord.S3.Object.URLDecodedKey)
 
-	entry := h.tmpl.NewEntry()
+	entry := h.base
 	entry.Source = cmp.Or(entry.Source, source)
 	entry.Service = cmp.Or(entry.Service, string(source))
-	entry.Metadata = model.S3Metadata{
-		LambdaOrigin: h.origin,
-		Origin: model.S3Origin{
-			Bucket: eventRecord.S3.Bucket.Name,
-			Key:    eventRecord.S3.Object.URLDecodedKey,
-		},
-	}
+	entry.SetS3Origin(eventRecord.S3.Bucket.Name, eventRecord.S3.Object.URLDecodedKey)
 	return entry
 }
 

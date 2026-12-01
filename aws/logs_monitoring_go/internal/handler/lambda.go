@@ -12,7 +12,7 @@ import (
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 )
 
-func enrichLambdaLog(entry *model.LogEntry, forwarderARN, logGroup, logStream string) {
+func enrichLambdaLog(entry *model.Log, forwarderARN, logGroup, logStream string) {
 	name := lambdaName(strings.ToLower(logGroup), logStream)
 	prefix, _, _ := strings.Cut(forwarderARN, "function:")
 

@@ -38,33 +38,33 @@ func TestForwarder_Start(t *testing.T) {
 	tests := map[string]struct {
 		statusCode int
 		storageTag string
-		entries    []model.LogEntry
+		entries    []model.Log
 		wantErr    bool
 		wantCalls  int
 	}{
 		"single message accepted": {
 			statusCode: http.StatusAccepted,
 			storageTag: "cloudwatch",
-			entries:    []model.LogEntry{{Message: "test payload"}},
+			entries:    []model.Log{{Message: "test payload"}},
 			wantCalls:  1,
 		},
 		"empty channel": {
 			statusCode: http.StatusAccepted,
 			storageTag: "cloudwatch",
-			entries:    []model.LogEntry{},
+			entries:    []model.Log{},
 			wantCalls:  0,
 		},
 		"server returns 400": {
 			statusCode: http.StatusBadRequest,
 			storageTag: "cloudwatch",
-			entries:    []model.LogEntry{{Message: "test payload"}},
+			entries:    []model.Log{{Message: "test payload"}},
 			wantErr:    true,
 			wantCalls:  1,
 		},
 		"s3 storage": {
 			statusCode: http.StatusAccepted,
 			storageTag: "s3",
-			entries:    []model.LogEntry{{Message: "test payload"}},
+			entries:    []model.Log{{Message: "test payload"}},
 			wantCalls:  1,
 		},
 	}
@@ -156,7 +156,7 @@ func TestForwarder_StepFunctionsTraceHeader(t *testing.T) {
 			t.Cleanup(cancel)
 
 			in := make(chan jsontext.Value, 1)
-			raw, err := json.Marshal(model.LogEntry{})
+			raw, err := json.Marshal(model.Log{})
 			require.NoError(t, err)
 			in <- raw
 			close(in)
@@ -250,7 +250,7 @@ func TestForwarder_StartSendError(t *testing.T) {
 			forwarder := newForwarder(t, server.URL, store)
 
 			in := make(chan jsontext.Value, 1)
-			raw, err := json.Marshal(model.LogEntry{Message: "test payload"})
+			raw, err := json.Marshal(model.Log{Message: "test payload"})
 			require.NoError(t, err)
 			in <- raw
 			close(in)
@@ -276,7 +276,7 @@ func TestForwarder_StartDrainsAfterFailure(t *testing.T) {
 	forwarder := newForwarder(t, server.URL, nil)
 
 	entries := maxLogsPerBatch * (maxBatchesInMemory + concurrency + 10)
-	raw, err := json.Marshal(model.LogEntry{Message: "test payload"})
+	raw, err := json.Marshal(model.Log{Message: "test payload"})
 	require.NoError(t, err)
 
 	in := make(chan jsontext.Value, entries)
@@ -533,7 +533,7 @@ func newForwarder(t *testing.T, intakeURL string, store storage.Storage) *Forwar
 func saturatedInput(t *testing.T) chan jsontext.Value {
 	t.Helper()
 
-	raw, err := json.Marshal(model.LogEntry{Message: "test payload"})
+	raw, err := json.Marshal(model.Log{Message: "test payload"})
 	require.NoError(t, err)
 
 	return testutil.ToChannel(t, slices.Repeat([]jsontext.Value{raw}, maxLogsPerBatch*(maxBatchesInMemory+concurrency+10)))

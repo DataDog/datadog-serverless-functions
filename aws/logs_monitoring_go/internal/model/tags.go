@@ -6,6 +6,7 @@
 package model
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"strings"
 )
@@ -79,4 +80,55 @@ func ParseTags(raw string) (service string, tags Tags) {
 	}
 
 	return service, tags
+}
+
+func maybeExtract(content string) (tags Tags, service string, message string) {
+	message = content
+
+	if !strings.Contains(content, TagsJSONKey) {
+		return nil, "", message
+	}
+
+	var fields map[string]jsontext.Value
+	if err := json.Unmarshal([]byte(content), &fields); err != nil {
+		return nil, "", message
+	}
+
+	ddtagsRaw, ok := fields[TagsJSONKey]
+	if !ok {
+		return nil, "", message
+	}
+
+	var ddtagsStr string
+	if err := json.Unmarshal(ddtagsRaw, &ddtagsStr); err != nil {
+		return nil, "", message
+	}
+
+	ddtagsStr = strings.ReplaceAll(ddtagsStr, " ", "")
+
+	for tag := range strings.SplitSeq(ddtagsStr, TagSeparator) {
+		if tag == "" {
+			continue
+		}
+
+		v, found := CutKey(tag, ServiceKey)
+		if found {
+			if service == "" {
+				service = v
+			}
+			continue
+		}
+
+		tags = append(tags, tag)
+	}
+
+	delete(fields, TagsJSONKey)
+
+	newMessage, err := json.Marshal(fields)
+	if err != nil {
+		return nil, "", message
+	}
+	message = string(newMessage)
+
+	return tags, service, message
 }

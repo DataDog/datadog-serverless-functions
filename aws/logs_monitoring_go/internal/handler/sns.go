@@ -21,10 +21,9 @@ func (h *snsHandler) Handle(ctx context.Context, event jsontext.Value, out chan<
 		return nil
 	}
 
-	entry := h.tmpl.NewEntry()
-	entry.Message = message
+	entry := h.base
+	entry.SetMessage(message)
 	entry.Source = cmp.Or(entry.Source, sourceSNS)
-	entry.Metadata = h.origin
 
 	return h.emit(ctx, out, entry)
 }
