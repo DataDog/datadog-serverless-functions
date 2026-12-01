@@ -38,7 +38,7 @@ func newPipeline(t *testing.T, intakeURL string, store storage.Storage) Pipeline
 	fwd, err := forwarder.New(http.DefaultClient, intakeURL, "test-version", forwarder.WithStorage(store))
 	require.NoError(t, err)
 
-	return New(handler.Config{Base: model.NewLog()}, nil, nil, fwd, nil)
+	return New(nil, nil, fwd, nil)
 }
 
 func TestPipelineStartSQS(t *testing.T) {
@@ -101,7 +101,7 @@ func TestPipelineStartSQS(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 
-			result, err := newPipeline(t, server.URL, nil).Start(t.Context(), model.LambdaOrigin{}, testutil.MustSQSEvent(t, tc.records...))
+			result, err := newPipeline(t, server.URL, nil).Start(t.Context(), handler.Config{Base: model.NewLog()}, testutil.MustSQSEvent(t, tc.records...))
 
 			require.NoError(t, err)
 			require.True(t, result.SQSBatch)
@@ -116,7 +116,7 @@ func TestPipelineStartSQSUnparseableEnvelopeFailsInvocation(t *testing.T) {
 
 	event := jsontext.Value(`{"Records":[{"eventSource":"aws:sqs","body":0}]}`)
 
-	result, err := newPipeline(t, "http://127.0.0.1:1", nil).Start(t.Context(), model.LambdaOrigin{}, event)
+	result, err := newPipeline(t, "http://127.0.0.1:1", nil).Start(t.Context(), handler.Config{Base: model.NewLog()}, event)
 
 	require.Error(t, err)
 	require.False(t, result.SQSBatch)
@@ -184,7 +184,7 @@ func TestPipelineStartSQSRoutesToStorage(t *testing.T) {
 				AnyTimes()
 
 			result, err := newPipeline(t, server.URL, store).
-				Start(t.Context(), model.LambdaOrigin{}, testutil.MustSQSEvent(t, tc.records...))
+				Start(t.Context(), handler.Config{Base: model.NewLog()}, testutil.MustSQSEvent(t, tc.records...))
 
 			require.NoError(t, err)
 			require.True(t, result.SQSBatch)

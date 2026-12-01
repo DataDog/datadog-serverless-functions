@@ -42,6 +42,7 @@ func NewBase(service string, source model.Source, tags model.Tags) model.Log {
 	base.Service = service
 	base.Source = source
 	base.Tags = slices.Clip(tags)
+	base.Origin.LambdaOrigin = LambdaOrigin()
 	return base
 }
 

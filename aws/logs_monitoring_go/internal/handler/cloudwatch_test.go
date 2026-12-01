@@ -29,17 +29,17 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 	}{
 		"invalid JSON": {
 			event:   jsontext.Value(`not json`),
-			config:  &Config{Base: model.NewLog()},
+			config:  &Config{Base: testutil.NewBase("", "", nil)},
 			wantErr: true,
 		},
 		"invalid base64": {
 			event:   jsontext.Value(`{"awslogs":{"data":"!!!not-base64!!!"}}`),
-			config:  &Config{Base: model.NewLog()},
+			config:  &Config{Base: testutil.NewBase("", "", nil)},
 			wantErr: true,
 		},
 		"invalid gzip": {
 			event:   testutil.MustCloudwatchEvent(t, []byte("not gzip")),
-			config:  &Config{Base: model.NewLog()},
+			config:  &Config{Base: testutil.NewBase("", "", nil)},
 			wantErr: true,
 		},
 		"control message": {
@@ -49,7 +49,7 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 				"logStream":   "stream",
 				"logEvents":   []map[string]any{},
 			})),
-			config: &Config{Base: model.NewLog()},
+			config: &Config{Base: testutil.NewBase("", "", nil)},
 			want:   nil,
 		},
 		"single log": {
@@ -62,7 +62,7 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 					{"id": "ev1", "timestamp": 1583425836114, "message": "hello"},
 				},
 			})),
-			config:   &Config{Base: model.NewLog()},
+			config:   &Config{Base: testutil.NewBase("", "", nil)},
 			chanSize: 1,
 			want: []model.Log{
 				{
@@ -97,7 +97,7 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 					{"id": "a2", "timestamp": 2000, "message": "second"},
 				},
 			})),
-			config:   &Config{Base: model.NewLog()},
+			config:   &Config{Base: testutil.NewBase("", "", nil)},
 			chanSize: 2,
 			want: []model.Log{
 				{
@@ -140,7 +140,7 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 					},
 				},
 			})),
-			config:   &Config{Base: model.NewLog()},
+			config:   &Config{Base: testutil.NewBase("", "", nil)},
 			chanSize: 1,
 			want: []model.Log{
 				{
@@ -176,7 +176,7 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 					},
 				},
 			})),
-			config:   &Config{Base: model.NewLog()},
+			config:   &Config{Base: testutil.NewBase("", "", nil)},
 			chanSize: 1,
 			want: []model.Log{
 				{
@@ -259,7 +259,7 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 			t.Parallel()
 
 			out := make(chan jsontext.Value, tc.chanSize)
-			handler := &cloudwatchHandler{baseHandler: newBase(tc.config, testutil.LambdaOrigin(), nil, nil)}
+			handler := &cloudwatchHandler{baseHandler: newBase(tc.config, nil, nil)}
 
 			err := handler.Handle(ctx, tc.event, out)
 			close(out)

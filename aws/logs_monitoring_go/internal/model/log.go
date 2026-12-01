@@ -50,6 +50,10 @@ func (l *Log) SetMessage(content string) {
 	l.Service = cmp.Or(service, l.Service)
 }
 
+func (l *Log) SetLambdaOrigin(arn, version string) {
+	l.Origin.LambdaOrigin = LambdaOrigin{ARN: arn, Version: version}
+}
+
 func (l *Log) SetCloudwatchOrigin(logGroup, logStream, owner string) {
 	l.Origin.Cloudwatch = CloudwatchOrigin{LogGroup: logGroup, LogStream: logStream, Owner: owner}
 	l.Origin.S3 = S3Origin{}

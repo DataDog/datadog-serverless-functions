@@ -107,11 +107,10 @@ func (h *cloudwatchHandler) newCloudwatchBaseEntry(data events.CloudwatchLogsDat
 	entry := h.base.Clone()
 	entry.Source = cmp.Or(entry.Source, source)
 	entry.Host = logGroup
-	entry.Origin.LambdaOrigin = h.origin
 	entry.SetCloudwatchOrigin(logGroup, logStream, data.Owner)
 
 	if entry.Source == sourceLambda {
-		enrichLambdaLog(&entry, h.origin.ARN, logGroup, logStream)
+		enrichLambdaLog(&entry, entry.Origin.ARN, logGroup, logStream)
 		if !entry.Tags.Has(model.EnvKey) {
 			entry.Tags.Add(model.EnvKey, "none")
 		}

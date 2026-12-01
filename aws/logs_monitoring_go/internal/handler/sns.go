@@ -24,7 +24,6 @@ func (h *snsHandler) Handle(ctx context.Context, event jsontext.Value, out chan<
 	entry := h.base
 	entry.SetMessage(message)
 	entry.Source = cmp.Or(entry.Source, sourceSNS)
-	entry.Origin.LambdaOrigin = h.origin
 
 	return h.emit(ctx, out, entry)
 }

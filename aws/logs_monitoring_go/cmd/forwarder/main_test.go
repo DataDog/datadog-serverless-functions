@@ -20,7 +20,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/config"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/forwarder"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/handler"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
@@ -69,7 +68,7 @@ func TestHandleRequest(t *testing.T) {
 
 			p := newPipeline(t, rec.URL, rec.Client())
 
-			_, err := handleRequest(p, nil, nil)(ctx, event)
+			_, err := handleRequest(p, handler.Config{Base: model.NewLog()}, nil, nil)(ctx, event)
 
 			require.NoError(t, err)
 			require.NotEmpty(t, rec.request, "recorder received no requests")
@@ -128,55 +127,6 @@ func normalizeTags(t *testing.T, data []byte) string {
 	require.NoError(t, err)
 
 	return string(normalized)
-}
-
-func TestNewHandlerConfig(t *testing.T) {
-	t.Parallel()
-
-	forwarderTags := model.Tags{
-		model.ForwarderNameKey + model.KeyValueSeparator + "my-forwarder",
-		model.ForwarderVersionKey + model.KeyValueSeparator + Version,
-	}
-
-	tests := map[string]struct {
-		cfg         config.Config
-		wantService string
-		wantTags    model.Tags
-	}{
-		"identity tags always added": {
-			wantTags: forwarderTags,
-		},
-		"source override adds tag": {
-			cfg:      config.Config{Source: "my-source"},
-			wantTags: append(model.Tags{"source_overridden:true"}, forwarderTags...),
-		},
-		"custom tags precede identity tags": {
-			cfg:      config.Config{Tags: "team:backend,env:prod"},
-			wantTags: append(model.Tags{"team:backend", "env:prod"}, forwarderTags...),
-		},
-		"service extracted out of tags": {
-			cfg:         config.Config{Tags: "team:backend,service:my-app"},
-			wantService: "my-app",
-			wantTags:    append(model.Tags{"team:backend"}, forwarderTags...),
-		},
-		"source and custom tags": {
-			cfg:         config.Config{Source: "my-source", Tags: "service:my-app,env:prod"},
-			wantService: "my-app",
-			wantTags:    append(model.Tags{"env:prod", "source_overridden:true"}, forwarderTags...),
-		},
-	}
-
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			entry := newHandlerConfig(&tc.cfg, "My-Forwarder").Base
-
-			require.Equal(t, tc.wantService, entry.Service)
-			require.Equal(t, model.Source(tc.cfg.Source), entry.Source)
-			require.Equal(t, tc.wantTags, entry.Tags)
-		})
-	}
 }
 
 func TestSQSResponse(t *testing.T) {
@@ -242,7 +192,7 @@ func TestHandleRequestSQSReportsUnprocessedRecords(t *testing.T) {
 
 	p := newPipeline(t, srv.URL, srv.Client())
 
-	out, err := handleRequest(p, nil, nil)(testutil.LambdaContext(t), event)
+	out, err := handleRequest(p, handler.Config{Base: model.NewLog()}, nil, nil)(testutil.LambdaContext(t), event)
 
 	require.NoError(t, err)
 	require.Equal(t, events.SQSEventResponse{BatchItemFailures: []events.SQSBatchItemFailure{
@@ -266,7 +216,7 @@ func TestHandleRequestSQSKeepsResponseWhenInvokeTargetsFails(t *testing.T) {
 	p := newPipeline(t, srv.URL, srv.Client())
 
 	targets := []string{"arn:aws:lambda:us-east-1:123456789012:function:target"}
-	out, err := handleRequest(p, lambdaClient, targets)(testutil.LambdaContext(t), event)
+	out, err := handleRequest(p, handler.Config{Base: model.NewLog()}, lambdaClient, targets)(testutil.LambdaContext(t), event)
 
 	require.NoError(t, err)
 	require.Equal(t, events.SQSEventResponse{}, out)
@@ -278,5 +228,5 @@ func newPipeline(t *testing.T, intakeURL string, client *http.Client) pipeline.P
 	fwd, err := forwarder.New(client, intakeURL, Version)
 	require.NoError(t, err)
 
-	return pipeline.New(handler.Config{Base: model.NewLog()}, nil, nil, fwd, nil)
+	return pipeline.New(nil, nil, fwd, nil)
 }

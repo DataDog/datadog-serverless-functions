@@ -190,7 +190,6 @@ func (h *s3Handler) newBaseEntry(eventRecord events.S3EventRecord) model.Log {
 	entry := h.base
 	entry.Source = cmp.Or(entry.Source, source)
 	entry.Service = cmp.Or(entry.Service, string(source))
-	entry.Origin.LambdaOrigin = h.origin
 	entry.SetS3Origin(eventRecord.S3.Bucket.Name, eventRecord.S3.Object.URLDecodedKey)
 	return entry
 }

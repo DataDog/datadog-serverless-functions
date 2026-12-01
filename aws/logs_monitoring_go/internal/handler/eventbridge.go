@@ -75,7 +75,6 @@ func (h *eventBridgeHandler) newEntry(source model.Source) model.Log {
 	entry := h.base
 	entry.Source = cmp.Or(entry.Source, source)
 	entry.Service = cmp.Or(entry.Service, string(entry.Source))
-	entry.Origin.LambdaOrigin = h.origin
 	return entry
 }
 

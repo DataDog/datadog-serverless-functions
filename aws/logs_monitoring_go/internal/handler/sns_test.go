@@ -28,7 +28,7 @@ func TestSNSHandler_Handle(t *testing.T) {
 	}{
 		"basic event": {
 			event: snsEvent,
-			cfg:   &Config{Base: model.NewLog()},
+			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
 			want: []model.Log{
 				{
 					Message:        string(snsEvent),
@@ -69,7 +69,7 @@ func TestSNSHandler_Handle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := &snsHandler{baseHandler: newBase(tc.cfg, testutil.LambdaOrigin(), nil, nil)}
+			handler := &snsHandler{baseHandler: newBase(tc.cfg, nil, nil)}
 			out := make(chan jsontext.Value, len(tc.want))
 
 			err := handler.Handle(ctx, tc.event, out)
