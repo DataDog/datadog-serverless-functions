@@ -41,6 +41,7 @@ func NewLog(rawTags, source, forwarderName, forwarderVersion string) Log {
 	tags.Add(ForwarderNameKey, forwarderName)
 	tags.Add(ForwarderVersionKey, forwarderVersion)
 	l.Service = service
+	l.Tags = slices.Clip(tags)
 	return l
 }
 
@@ -65,7 +66,9 @@ func (l *Log) SetTimestamp(timestamp int64) {
 func (l *Log) SetMessage(content string) {
 	tags, service, message := maybeExtract(content)
 	l.Message = message
-	l.Tags = slices.Concat(tags, l.Tags)
+	if len(tags) > 0 {
+		l.Tags = slices.Concat(tags, l.Tags)
+	}
 	l.Service = cmp.Or(service, l.Service)
 }
 

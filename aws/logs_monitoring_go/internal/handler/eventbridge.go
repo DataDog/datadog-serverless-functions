@@ -31,7 +31,7 @@ func (h *eventBridgeHandler) Handle(ctx context.Context, awsevent jsontext.Value
 
 		clone := h.log.Clone()
 		clone.SetSource(source)
-		clone.SetService(string(source))
+		clone.SetService(string(clone.Source))
 
 		var messages iter.Seq2[string, error]
 		switch source {

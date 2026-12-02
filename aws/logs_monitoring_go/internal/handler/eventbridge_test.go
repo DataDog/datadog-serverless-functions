@@ -43,6 +43,11 @@ func TestEventBridgeHandler_Handle(t *testing.T) {
 			log:   model.Log{Source: "custom-source", Service: "custom-service"},
 			want:  []model.Log{{Message: string(scheduledEvent), Source: "custom-source", Service: "custom-service"}},
 		},
+		"base source set without service defaults service to custom source": {
+			event: scheduledEvent,
+			log:   model.Log{Source: "custom-source"},
+			want:  []model.Log{{Message: string(scheduledEvent), Source: "custom-source", Service: "custom-source"}},
+		},
 		"excluded message yields no entries": {
 			event:    scheduledEvent,
 			filterer: filterer.New(nil, regexp.MustCompile(".*")),

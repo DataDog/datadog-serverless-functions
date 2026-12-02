@@ -56,6 +56,10 @@ func (p *Processor) SetHandlerFrom(ct parser.ContentType) error {
 }
 
 func (p *Processor) Run(ctx context.Context, awsevent jsontext.Value, out chan<- jsontext.Value) error {
+	if p.handler == nil {
+		return errors.New("handler not set")
+	}
+
 	for log, err := range p.handler.Handle(ctx, awsevent) {
 		if err != nil {
 			return fmt.Errorf("handle: %w", err)

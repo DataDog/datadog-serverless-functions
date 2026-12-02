@@ -84,7 +84,7 @@ func (h *s3Handler) process(ctx context.Context, bucket, key string) iter.Seq2[m
 		}
 		defer func() {
 			if err := close(); err != nil {
-				slog.Warn("close body", slog.Any("error", err))
+				slog.Warn("close gzip body", slog.Any("error", err))
 			}
 		}()
 
