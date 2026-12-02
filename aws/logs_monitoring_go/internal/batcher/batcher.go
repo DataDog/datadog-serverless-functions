@@ -8,7 +8,6 @@ package batcher
 import (
 	"context"
 	"encoding/json/jsontext"
-	"fmt"
 	"log/slog"
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/concurrent"
@@ -22,18 +21,14 @@ type Batcher struct {
 	batchSize        int
 }
 
-func New(maxItemSize, maxBatchSize, maxItemsPerBatch int) (*Batcher, error) {
-	if maxItemSize >= maxBatchSize {
-		return nil, fmt.Errorf("maxItemSize (%d) must be less than maxBatchSize (%d)", maxItemSize, maxBatchSize)
-	}
-
+func New(maxItemSize, maxBatchSize, maxItemsPerBatch int) *Batcher {
 	return &Batcher{
 		maxItemSize:      maxItemSize,
 		maxBatchSize:     maxBatchSize,
 		maxItemsPerBatch: maxItemsPerBatch,
 		batch:            make([]jsontext.Value, 0, maxItemsPerBatch),
 		batchSize:        2, // '[' and ']'
-	}, nil
+	}
 }
 
 func (b *Batcher) Start(ctx context.Context, in <-chan jsontext.Value, out chan<- jsontext.Value) error {

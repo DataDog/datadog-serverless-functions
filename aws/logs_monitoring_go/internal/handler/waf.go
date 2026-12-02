@@ -5,7 +5,11 @@
 
 package handler
 
-import "encoding/json/v2"
+import (
+	"encoding/json/v2"
+	"io"
+	"iter"
+)
 
 const (
 	headersKey                     = "headers"
@@ -14,6 +18,21 @@ const (
 	ruleGroupIdKey                 = "ruleGroupId"
 	ruleIDKey                      = "ruleId"
 )
+
+func WAF(r io.Reader) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for message, err := range scan(r, nil) {
+			if err != nil {
+				yield("", err)
+				return
+			}
+
+			if !yield(flattenWAFMessage(message), nil) {
+				return
+			}
+		}
+	}
+}
 
 func flattenWAFMessage(message string) string {
 	var msg map[string]any

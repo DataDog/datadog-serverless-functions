@@ -17,7 +17,6 @@ import (
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/forwarder"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/handler"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/storage"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/storage/mocks"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/testutil"
@@ -30,15 +29,6 @@ import (
 
 func snsBody(message string) string {
 	return `{"Type":"Notification","Message":"` + message + `"}`
-}
-
-func newPipeline(t *testing.T, intakeURL string, store storage.Storage) Pipeline {
-	t.Helper()
-
-	fwd, err := forwarder.New(http.DefaultClient, intakeURL, "test-version", forwarder.WithStorage(store))
-	require.NoError(t, err)
-
-	return New(nil, nil, fwd, nil)
 }
 
 func TestPipelineStartSQS(t *testing.T) {
@@ -101,7 +91,10 @@ func TestPipelineStartSQS(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 
-			result, err := newPipeline(t, server.URL, nil).Start(t.Context(), handler.Config{Base: model.NewLog()}, testutil.MustSQSEvent(t, tc.records...))
+			fwd := forwarder.New(http.DefaultClient, server.URL, "test-version")
+			p := Pipeline{Processor: &handler.Processor{}, Forwarder: fwd}
+
+			result, err := p.Start(t.Context(), testutil.MustSQSEvent(t, tc.records...))
 
 			require.NoError(t, err)
 			require.True(t, result.SQSBatch)
@@ -116,7 +109,10 @@ func TestPipelineStartSQSUnparseableEnvelopeFailsInvocation(t *testing.T) {
 
 	event := jsontext.Value(`{"Records":[{"eventSource":"aws:sqs","body":0}]}`)
 
-	result, err := newPipeline(t, "http://127.0.0.1:1", nil).Start(t.Context(), handler.Config{Base: model.NewLog()}, event)
+	fwd := forwarder.New(http.DefaultClient, "http://127.0.0.1:1", "test-version")
+	p := Pipeline{Processor: &handler.Processor{}, Forwarder: fwd}
+
+	result, err := p.Start(t.Context(), event)
 
 	require.Error(t, err)
 	require.False(t, result.SQSBatch)
@@ -183,8 +179,10 @@ func TestPipelineStartSQSRoutesToStorage(t *testing.T) {
 				}).
 				AnyTimes()
 
-			result, err := newPipeline(t, server.URL, store).
-				Start(t.Context(), handler.Config{Base: model.NewLog()}, testutil.MustSQSEvent(t, tc.records...))
+			fwd := forwarder.New(http.DefaultClient, server.URL, "test-version", forwarder.WithStorage(store))
+			p := Pipeline{Processor: &handler.Processor{}, Forwarder: fwd}
+
+			result, err := p.Start(t.Context(), testutil.MustSQSEvent(t, tc.records...))
 
 			require.NoError(t, err)
 			require.True(t, result.SQSBatch)

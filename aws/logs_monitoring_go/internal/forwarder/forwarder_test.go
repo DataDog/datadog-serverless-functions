@@ -93,8 +93,7 @@ func TestForwarder_Start(t *testing.T) {
 			t.Cleanup(server.Close)
 			client := server.Client()
 			client.Transport = httpclient.NewRetryer(client.Transport)
-			forwarder, err := New(client, server.URL, "test-version")
-			require.NoError(t, err)
+			forwarder := New(client, server.URL, "test-version")
 			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)
 
@@ -106,7 +105,7 @@ func TestForwarder_Start(t *testing.T) {
 			}
 			close(in)
 
-			err = forwarder.Start(ctx, in, tc.storageTag, ToIntake)
+			err := forwarder.Start(ctx, in, tc.storageTag, ToIntake)
 
 			assert.Equal(t, tc.wantCalls, int(callCount.Load()))
 			if tc.wantErr {
@@ -149,8 +148,7 @@ func TestForwarder_StepFunctionsTraceHeader(t *testing.T) {
 				opts = append(opts, WithStepFunctionsTrace())
 			}
 
-			forwarder, err := New(client, server.URL, "test-version", opts...)
-			require.NoError(t, err)
+			forwarder := New(client, server.URL, "test-version", opts...)
 
 			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)
@@ -247,7 +245,7 @@ func TestForwarder_StartSendError(t *testing.T) {
 				store = tc.storage(t)
 			}
 
-			forwarder := newForwarder(t, server.URL, store)
+			forwarder := New(&http.Client{}, server.URL, "test-version", WithStorage(store))
 
 			in := make(chan jsontext.Value, 1)
 			raw, err := json.Marshal(model.Log{Message: "test payload"})
@@ -273,7 +271,7 @@ func TestForwarder_StartDrainsAfterFailure(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	forwarder := newForwarder(t, server.URL, nil)
+	forwarder := New(&http.Client{}, server.URL, "test-version", WithStorage(nil))
 
 	entries := maxLogsPerBatch * (maxBatchesInMemory + concurrency + 10)
 	raw, err := json.Marshal(model.Log{Message: "test payload"})
@@ -392,7 +390,7 @@ func TestForwarder_Retry(t *testing.T) {
 				}).
 				AnyTimes()
 
-			forwarder := newForwarder(t, server.URL, store)
+			forwarder := New(&http.Client{}, server.URL, "test-version", WithStorage(store))
 
 			ctx := t.Context()
 			if tc.deadline != 0 {
@@ -436,7 +434,7 @@ func TestForwarder_RetryStopsOnRetryableFailure(t *testing.T) {
 		Return(batchSeq(batches))
 	store.EXPECT().Delete(gomock.Any(), gomock.Any()).Times(0)
 
-	forwarder := newForwarder(t, server.URL, store)
+	forwarder := New(&http.Client{}, server.URL, "test-version", WithStorage(store))
 
 	require.Error(t, forwarder.Retry(t.Context()))
 }
@@ -452,7 +450,7 @@ func TestForwarder_StartStoresUnsentBatchesAfterPermanentRejection(t *testing.T)
 	store := mocks.NewMockStorage(gomock.NewController(t))
 	store.EXPECT().Store(gomock.Any(), gomock.Any()).Return(nil).MinTimes(1)
 
-	forwarder := newForwarder(t, server.URL, store)
+	forwarder := New(&http.Client{}, server.URL, "test-version", WithStorage(store))
 
 	var sendErr *SendError
 	require.ErrorAs(t, forwarder.Start(t.Context(), saturatedInput(t), "", ToIntake), &sendErr)
@@ -488,7 +486,7 @@ func TestForwarder_StartToStorage(t *testing.T) {
 			store := mocks.NewMockStorage(gomock.NewController(t))
 			store.EXPECT().Store(gomock.Any(), gomock.Any()).Return(tc.storeErr).MinTimes(1)
 
-			forwarder := newForwarder(t, server.URL, store)
+			forwarder := New(&http.Client{}, server.URL, "test-version", WithStorage(store))
 
 			done := make(chan error, 1)
 			go func() {
@@ -516,18 +514,9 @@ func TestForwarder_StartToStorageWithoutStorage(t *testing.T) {
 	in := make(chan jsontext.Value)
 	close(in)
 
-	err := newForwarder(t, "http://127.0.0.1:1", nil).Start(t.Context(), in, "", ToStorage)
+	err := New(&http.Client{}, "http://127.0.0.1:1", "test-version", WithStorage(nil)).Start(t.Context(), in, "", ToStorage)
 
 	require.ErrorIs(t, err, storage.ErrNoConfigured)
-}
-
-func newForwarder(t *testing.T, intakeURL string, store storage.Storage) *Forwarder {
-	t.Helper()
-
-	fwd, err := New(&http.Client{}, intakeURL, "test-version", WithStorage(store))
-	require.NoError(t, err)
-
-	return fwd
 }
 
 func saturatedInput(t *testing.T) chan jsontext.Value {

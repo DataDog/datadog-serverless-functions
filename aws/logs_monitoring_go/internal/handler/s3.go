@@ -8,14 +8,15 @@ package handler
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"iter"
 	"log/slog"
+	"regexp"
 	"strings"
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
@@ -31,73 +32,100 @@ const (
 	s3KeyWAF2        = "waflogs"
 )
 
+var gzipMagic = []byte{0x1f, 0x8b}
+
 type s3Handler struct {
 	baseHandler
-	client sdkclient.S3
+	client    sdkclient.S3
+	multiline *regexp.Regexp
 }
 
-func newS3(base baseHandler, client sdkclient.S3) *s3Handler {
-	return &s3Handler{baseHandler: base, client: client}
+func (h *s3Handler) Handle(ctx context.Context, awsevent jsontext.Value) iter.Seq2[model.Log, error] {
+	return func(yield func(model.Log, error) bool) {
+		var e events.S3Event
+		if err := json.Unmarshal(awsevent, &e); err != nil {
+			yield(model.Log{}, fmt.Errorf("unmarshal: %w", err))
+			return
+		}
+
+		for _, r := range e.Records {
+			for entry, err := range h.process(ctx, r.S3.Bucket.Name, r.S3.Object.URLDecodedKey) {
+				if !yield(entry, err) {
+					return
+				}
+				if err != nil {
+					return
+				}
+			}
+		}
+	}
 }
 
-func (h *s3Handler) Handle(ctx context.Context, event jsontext.Value, out chan<- jsontext.Value) error {
-	var s3Event events.S3Event
-	if err := json.Unmarshal(event, &s3Event); err != nil {
-		return fmt.Errorf("unmarshal: %w", err)
-	}
+func (h *s3Handler) process(ctx context.Context, bucket, key string) iter.Seq2[model.Log, error] {
+	return func(yield func(model.Log, error) bool) {
+		out, err := h.client.GetObject(ctx, &s3.GetObjectInput{
+			Bucket: &bucket,
+			Key:    &key,
+		})
+		if err != nil {
+			yield(model.Log{}, err)
+			return
+		}
+		defer func() {
+			if err := out.Body.Close(); err != nil {
+				slog.Warn("close body", slog.Any("error", err))
+			}
+		}()
 
-	for _, eventRecord := range s3Event.Records {
-		if err := h.processRecord(ctx, out, eventRecord); err != nil {
-			return err
+		reader, close, err := maybeGunzip(out.Body)
+		if err != nil {
+			yield(model.Log{}, err)
+			return
+		}
+		defer func() {
+			if err := close(); err != nil {
+				slog.Warn("close body", slog.Any("error", err))
+			}
+		}()
+
+		source := s3Source(key)
+		var messages iter.Seq2[string, error]
+		switch source {
+		case sourceCloudTrail:
+			messages = CloudTrail(reader)
+		case sourceWAF:
+			messages = WAF(reader)
+		case sourceVPC:
+			messages = skipFirst(scan(reader, h.multiline))
+		default:
+			messages = scan(reader, h.multiline)
+		}
+
+		clone := h.log.Clone()
+		clone.SetSource(source)
+		clone.SetService(string(source))
+		clone.SetS3Origin(bucket, key)
+
+		for message, err := range messages {
+			if err != nil {
+				yield(model.Log{}, fmt.Errorf("source %s: %w", source, err))
+				return
+			}
+			if h.filterer.ShouldExclude(message) {
+				continue
+			}
+
+			l := clone
+			if source == sourceCloudTrail {
+				l.Host = cloudtrailHost(message)
+			}
+			l.SetMessage(message)
+
+			if !yield(l, nil) {
+				return
+			}
 		}
 	}
-	return nil
-}
-
-func (h *s3Handler) processRecord(ctx context.Context, out chan<- jsontext.Value, eventRecord events.S3EventRecord) error {
-	output, err := h.client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: &eventRecord.S3.Bucket.Name,
-		Key:    &eventRecord.S3.Object.URLDecodedKey,
-	})
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := output.Body.Close(); err != nil {
-			slog.Warn("close response body", slog.Any("error", err))
-		}
-	}()
-
-	reader, gzClose, err := gunzip(output.Body)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := gzClose(); err != nil {
-			slog.Warn("close gunzip", slog.Any("error", err))
-		}
-	}()
-
-	source := s3Source(eventRecord.S3.Object.URLDecodedKey)
-	slog.DebugContext(
-		ctx, "processing S3 object",
-		slog.String("bucket", eventRecord.S3.Bucket.Name),
-		slog.String("key", eventRecord.S3.Object.URLDecodedKey),
-		slog.String("source", string(source)),
-	)
-	switch source {
-	case sourceCloudTrail:
-		err = h.CloudTrail(ctx, out, reader, eventRecord)
-	case sourceWAF:
-		err = h.WAF(ctx, out, reader, eventRecord)
-	default:
-		err = h.S3(ctx, out, reader, eventRecord)
-	}
-
-	if err != nil {
-		return fmt.Errorf("source %s: %w", source, err)
-	}
-	return nil
 }
 
 func s3Source(key string) model.Source {
@@ -107,102 +135,38 @@ func s3Source(key string) model.Source {
 	if strings.Contains(key, s3KeyKinesis) {
 		return sourceKinesis
 	}
+	if strings.Contains(key, s3KeyVpcFlowLogs) {
+		return sourceVPC
+	}
 	if cloudTrailRegex.Match([]byte(key)) {
 		return sourceCloudTrail
 	}
 	return sourceS3
 }
 
-func (h *s3Handler) S3(ctx context.Context, out chan<- jsontext.Value, r io.Reader, eventRecord events.S3EventRecord) error {
-	var headerSkipped bool
-	isVpcFlowLogs := strings.Contains(eventRecord.S3.Object.URLDecodedKey, s3KeyVpcFlowLogs)
-
-	base := h.newBaseEntry(eventRecord)
-	for message, err := range scan(r, h.cfg.S3MultilineLogRegex) {
-		if err != nil {
-			return err
-		}
-
-		if isVpcFlowLogs && !headerSkipped {
-			headerSkipped = true
-			continue
-		}
-
-		entry := base
-		entry.SetMessage(message)
-		if h.filterer.ShouldExclude(entry.Message) {
-			continue
-		}
-
-		if err := h.emit(ctx, out, entry); err != nil {
-			return err
+func skipFirst(seq iter.Seq2[string, error]) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		skipped := false
+		for message, err := range seq {
+			if !skipped {
+				skipped = true
+				if err == nil {
+					continue
+				}
+			}
+			if !yield(message, err) {
+				return
+			}
 		}
 	}
-	return nil
 }
 
-func (h *s3Handler) WAF(ctx context.Context, out chan<- jsontext.Value, r io.Reader, eventRecord events.S3EventRecord) error {
-	base := h.newBaseEntry(eventRecord)
-	for message, err := range scan(r, nil) {
-		if err != nil {
-			return err
-		}
-
-		message = flattenWAFMessage(message)
-		if h.filterer.ShouldExclude(message) {
-			continue
-		}
-
-		entry := base
-		entry.SetMessage(message)
-
-		if err := h.emit(ctx, out, entry); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (h *s3Handler) CloudTrail(ctx context.Context, out chan<- jsontext.Value, r io.Reader, eventRecord events.S3EventRecord) error {
-	base := h.newBaseEntry(eventRecord)
-	for message, err := range decodeCloudTrail(r) {
-		if err != nil {
-			return err
-		}
-		if h.filterer.ShouldExclude(message) {
-			continue
-		}
-
-		entry := base
-		entry.Host = cloudtrailHost(message)
-		entry.SetMessage(message)
-
-		if err := h.emit(ctx, out, entry); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (h *s3Handler) newBaseEntry(eventRecord events.S3EventRecord) model.Log {
-	source := s3Source(eventRecord.S3.Object.URLDecodedKey)
-
-	entry := h.base
-	entry.Source = cmp.Or(entry.Source, source)
-	entry.Service = cmp.Or(entry.Service, string(source))
-	entry.SetS3Origin(eventRecord.S3.Bucket.Name, eventRecord.S3.Object.URLDecodedKey)
-	return entry
-}
-
-var gzipMagic = []byte{0x1f, 0x8b}
-
-func gunzip(r io.Reader) (io.Reader, func() error, error) {
+func maybeGunzip(r io.Reader) (io.Reader, func() error, error) {
 	buf := bufio.NewReaderSize(r, len(gzipMagic))
 	header, err := buf.Peek(len(gzipMagic))
 	if err != nil || !bytes.Equal(header, gzipMagic) {
 		return buf, func() error { return nil }, nil
 	}
-
 	gz, err := gzip.NewReader(buf)
 	if err != nil {
 		return nil, nil, fmt.Errorf("gzip: %w", err)

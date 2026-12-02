@@ -63,7 +63,7 @@ func CutKey(tag, key string) (string, bool) {
 	return strings.CutPrefix(tag, key+KeyValueSeparator)
 }
 
-func ParseTags(raw string) (service string, tags Tags) {
+func parseTags(raw string) (service string, tags Tags) {
 	if raw == "" {
 		return "", nil
 	}

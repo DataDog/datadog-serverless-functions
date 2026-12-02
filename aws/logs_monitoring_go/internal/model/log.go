@@ -31,16 +31,35 @@ type Log struct {
 	Lambda         LambdaLog `json:"lambda,omitzero"`
 }
 
-func NewLog() Log {
-	return Log{
-		SourceCategory: sourceCategory,
+func NewLog(rawTags, source, forwarderName, forwarderVersion string) Log {
+	l := Log{SourceCategory: sourceCategory}
+	service, tags := parseTags(rawTags)
+	if source != "" {
+		tags.Add(SourceOverriddenKey, "true")
+		l.Source = Source(source)
 	}
+	tags.Add(ForwarderNameKey, forwarderName)
+	tags.Add(ForwarderVersionKey, forwarderVersion)
+	l.Service = service
+	return l
 }
 
 func (l *Log) Clone() Log {
 	out := *l
 	out.Tags = slices.Clip(out.Tags)
 	return out
+}
+
+func (l *Log) SetHost(host string) {
+	l.Host = host
+}
+
+func (l *Log) SetID(id string) {
+	l.ID = id
+}
+
+func (l *Log) SetTimestamp(timestamp int64) {
+	l.Timestamp = timestamp
 }
 
 func (l *Log) SetMessage(content string) {

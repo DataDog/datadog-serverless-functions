@@ -9,8 +9,8 @@ import (
 	"encoding/json/jsontext"
 	"testing"
 
+	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/testutil"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,7 +21,7 @@ func TestKinesisHandler_Handle(t *testing.T) {
 
 	tests := map[string]struct {
 		event   jsontext.Value
-		wantN   int
+		want    []model.Log
 		wantErr bool
 	}{
 		"invalid JSON": {
@@ -30,7 +30,6 @@ func TestKinesisHandler_Handle(t *testing.T) {
 		},
 		"no records": {
 			event: jsontext.Value(`{"Records":[]}`),
-			wantN: 0,
 		},
 		"single record": {
 			event: testutil.MustKinesisEvent(t, testutil.MustGzipJSON(t, map[string]any{
@@ -39,7 +38,18 @@ func TestKinesisHandler_Handle(t *testing.T) {
 				"logStream":   "stream",
 				"logEvents":   []map[string]any{{"id": "1", "timestamp": 1000, "message": "hello"}},
 			})),
-			wantN: 1,
+			want: []model.Log{
+				{
+					Message: "hello", Source: "lambda", Service: "fn",
+					Host: "function:fn",
+					Tags: model.Tags{"functionname:fn", "env:none", "service:fn"},
+					ID:   "1", Timestamp: 1000,
+					Lambda: model.LambdaLog{ARN: "function:fn"},
+					Origin: model.Origin{
+						Cloudwatch: model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream"},
+					},
+				},
+			},
 		},
 		"multiple records": {
 			event: testutil.MustKinesisEvent(t,
@@ -56,7 +66,28 @@ func TestKinesisHandler_Handle(t *testing.T) {
 					"logEvents":   []map[string]any{{"id": "2", "timestamp": 2000, "message": "b"}},
 				}),
 			),
-			wantN: 2,
+			want: []model.Log{
+				{
+					Message: "a", Source: "lambda", Service: "fn-a",
+					Host: "function:fn-a",
+					Tags: model.Tags{"functionname:fn-a", "env:none", "service:fn-a"},
+					ID:   "1", Timestamp: 1000,
+					Lambda: model.LambdaLog{ARN: "function:fn-a"},
+					Origin: model.Origin{
+						Cloudwatch: model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn-a", LogStream: "stream"},
+					},
+				},
+				{
+					Message: "b", Source: "lambda", Service: "fn-b",
+					Host: "function:fn-b",
+					Tags: model.Tags{"functionname:fn-b", "env:none", "service:fn-b"},
+					ID:   "2", Timestamp: 2000,
+					Lambda: model.LambdaLog{ARN: "function:fn-b"},
+					Origin: model.Origin{
+						Cloudwatch: model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn-b", LogStream: "stream"},
+					},
+				},
+			},
 		},
 		"bad record is skipped": {
 			event: testutil.MustKinesisEvent(t,
@@ -68,7 +99,18 @@ func TestKinesisHandler_Handle(t *testing.T) {
 					"logEvents":   []map[string]any{{"id": "1", "timestamp": 1000, "message": "ok"}},
 				}),
 			),
-			wantN: 1,
+			want: []model.Log{
+				{
+					Message: "ok", Source: "lambda", Service: "good",
+					Host: "function:good",
+					Tags: model.Tags{"functionname:good", "env:none", "service:good"},
+					ID:   "1", Timestamp: 1000,
+					Lambda: model.LambdaLog{ARN: "function:good"},
+					Origin: model.Origin{
+						Cloudwatch: model.CloudwatchOrigin{LogGroup: "/aws/lambda/good", LogStream: "stream"},
+					},
+				},
+			},
 		},
 	}
 
@@ -76,23 +118,24 @@ func TestKinesisHandler_Handle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			out := make(chan jsontext.Value, tc.wantN)
-			handler := &kinesisHandler{baseHandler: newBase(&Config{Base: testutil.NewBase("", "", nil)}, nil, nil)}
+			handler := &kinesisHandler{}
 
-			err := handler.Handle(ctx, tc.event, out)
-			close(out)
+			var got []model.Log
+			var gotErr error
+			for entry, err := range handler.Handle(ctx, tc.event) {
+				if err != nil {
+					gotErr = err
+					break
+				}
+				got = append(got, entry)
+			}
 
 			if tc.wantErr {
-				require.Error(t, err)
+				require.Error(t, gotErr)
 				return
 			}
-			require.NoError(t, err)
-
-			var got int
-			for range out {
-				got++
-			}
-			assert.Equal(t, tc.wantN, got)
+			require.NoError(t, gotErr)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

@@ -70,8 +70,7 @@ func TestBatch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			batcher, err := New(tc.maxItemSize, tc.maxBatchSize, tc.maxItemsPerBatch)
-			require.NoError(t, err)
+			batcher := New(tc.maxItemSize, tc.maxBatchSize, tc.maxItemsPerBatch)
 
 			in := make(chan jsontext.Value, len(tc.items))
 			for _, item := range tc.items {
@@ -80,7 +79,7 @@ func TestBatch(t *testing.T) {
 			close(in)
 			out := make(chan jsontext.Value, len(tc.want))
 
-			err = batcher.Start(t.Context(), in, out)
+			err := batcher.Start(t.Context(), in, out)
 			require.NoError(t, err)
 			close(out)
 

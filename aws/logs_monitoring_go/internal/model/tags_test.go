@@ -89,7 +89,7 @@ func TestParseTags(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			gotService, gotTags := ParseTags(tc.raw)
+			gotService, gotTags := parseTags(tc.raw)
 			assert.Equal(t, tc.wantService, gotService)
 			assert.Equal(t, tc.wantTags, gotTags)
 		})
