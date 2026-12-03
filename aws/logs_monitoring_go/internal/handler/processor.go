@@ -65,11 +65,13 @@ func (p *Processor) Run(ctx context.Context, awsevent jsontext.Value, out chan<-
 			return fmt.Errorf("handle: %w", err)
 		}
 
+		log.Message = p.Scrubber.Apply(log.Message)
+
 		logJson, err := json.Marshal(log)
 		if err != nil {
 			return fmt.Errorf("marshal: %w", err)
 		}
-		if err := concurrent.SafeSender(ctx, out, p.Scrubber.Apply(logJson)); err != nil {
+		if err := concurrent.SafeSender(ctx, out, logJson); err != nil {
 			return err
 		}
 	}
