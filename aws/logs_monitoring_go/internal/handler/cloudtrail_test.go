@@ -13,51 +13,52 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCloudTrailRegex(t *testing.T) {
+func TestCloudTrail(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
-		key  string
-		want bool
+		input   []byte
+		want    []string
+		wantErr bool
 	}{
-		"standard cloudtrail": {
-			key:  "601427279990_CloudTrail_us-east-1_20210503T0000Z_QrttGEk4ZcBTLwj5.json.gz",
-			want: true,
+		"single record": {
+			input: []byte(`{"Records":[{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:sts::601427279990:assumed-role/MyRole/i-08014e4f62ccf762d"}}]}`),
+			want: []string{
+				`{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:sts::601427279990:assumed-role/MyRole/i-08014e4f62ccf762d"}}`,
+			},
 		},
-		"cloudtrail digest": {
-			key:  "601427279990_CloudTrail-Digest_us-east-1_20210503T0000Z_digest.json.gz",
-			want: true,
+		"multiple records": {
+			input: []byte(`{"Records":[{"eventName":"event1"},{"eventName":"event2"}]}`),
+			want: []string{
+				`{"eventName":"event1"}`,
+				`{"eventName":"event2"}`,
+			},
 		},
-		"cloudtrail insight": {
-			key:  "601427279990_CloudTrail-Insight_us-east-1_20210503T0000Z_insight.json.gz",
-			want: true,
+		"empty records array": {
+			input: []byte(`{"Records":[]}`),
+			want:  nil,
 		},
-		"gov region": {
-			key:  "601427279990_CloudTrail_us-gov-west-1_20210503T0000Z_abc.json.gz",
-			want: true,
-		},
-		"cn region": {
-			key:  "601427279990_CloudTrail_cn-north-1_20210503T0000Z_abc.json.gz",
-			want: true,
-		},
-		"not cloudtrail": {
-			key:  "some-random-log-file.json.gz",
-			want: false,
-		},
-		"waf log": {
-			key:  "aws-waf-logs-something.json.gz",
-			want: false,
-		},
-		"plain text file": {
-			key:  "access.log",
-			want: false,
+		"invalid json": {
+			input:   []byte("not json"),
+			wantErr: true,
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, cloudTrailRegex.MatchString(tc.key))
+
+			var got []string
+			for msg, err := range CloudTrail(bytes.NewReader(tc.input)) {
+				if err != nil {
+					require.True(t, tc.wantErr, "unexpected error: %v", err)
+					return
+				}
+				got = append(got, msg)
+			}
+
+			require.False(t, tc.wantErr, "expected error, got none")
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -127,52 +128,51 @@ func TestCloudtrailHost(t *testing.T) {
 	}
 }
 
-func TestDecodeCloudTrail(t *testing.T) {
+func TestCloudTrailRegex(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
-		input   []byte
-		want    []string
-		wantErr bool
+		key  string
+		want bool
 	}{
-		"single record": {
-			input: []byte(`{"Records":[{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:sts::601427279990:assumed-role/MyRole/i-08014e4f62ccf762d"}}]}`),
-			want: []string{
-				`{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:sts::601427279990:assumed-role/MyRole/i-08014e4f62ccf762d"}}`,
-			},
+		"standard cloudtrail": {
+			key:  "601427279990_CloudTrail_us-east-1_20210503T0000Z_QrttGEk4ZcBTLwj5.json.gz",
+			want: true,
 		},
-		"multiple records": {
-			input: []byte(`{"Records":[{"eventName":"event1"},{"eventName":"event2"}]}`),
-			want: []string{
-				`{"eventName":"event1"}`,
-				`{"eventName":"event2"}`,
-			},
+		"cloudtrail digest": {
+			key:  "601427279990_CloudTrail-Digest_us-east-1_20210503T0000Z_digest.json.gz",
+			want: true,
 		},
-		"empty records array": {
-			input: []byte(`{"Records":[]}`),
-			want:  nil,
+		"cloudtrail insight": {
+			key:  "601427279990_CloudTrail-Insight_us-east-1_20210503T0000Z_insight.json.gz",
+			want: true,
 		},
-		"invalid json": {
-			input:   []byte("not json"),
-			wantErr: true,
+		"gov region": {
+			key:  "601427279990_CloudTrail_us-gov-west-1_20210503T0000Z_abc.json.gz",
+			want: true,
+		},
+		"cn region": {
+			key:  "601427279990_CloudTrail_cn-north-1_20210503T0000Z_abc.json.gz",
+			want: true,
+		},
+		"not cloudtrail": {
+			key:  "some-random-log-file.json.gz",
+			want: false,
+		},
+		"waf log": {
+			key:  "aws-waf-logs-something.json.gz",
+			want: false,
+		},
+		"plain text file": {
+			key:  "access.log",
+			want: false,
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-
-			var got []string
-			for msg, err := range decodeCloudTrail(bytes.NewReader(tc.input)) {
-				if err != nil {
-					require.True(t, tc.wantErr, "unexpected error: %v", err)
-					return
-				}
-				got = append(got, msg)
-			}
-
-			require.False(t, tc.wantErr, "expected error, got none")
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.want, cloudTrailRegex.MatchString(tc.key))
 		})
 	}
 }

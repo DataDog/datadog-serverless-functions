@@ -7,15 +7,16 @@ package handler
 
 import (
 	"bytes"
-	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"iter"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
@@ -39,101 +40,98 @@ type cloudwatchHandler struct {
 	baseHandler
 }
 
-func (h *cloudwatchHandler) Handle(ctx context.Context, event jsontext.Value, out chan<- jsontext.Value) error {
-	var cwEvent events.CloudwatchLogsEvent
-	if err := json.Unmarshal(event, &cwEvent); err != nil {
-		return fmt.Errorf("unmarshal: %w", err)
-	}
+func (h *cloudwatchHandler) Handle(ctx context.Context, awsevent jsontext.Value) iter.Seq2[model.Log, error] {
+	return func(yield func(model.Log, error) bool) {
+		var e events.CloudwatchLogsEvent
+		if err := json.Unmarshal(awsevent, &e); err != nil {
+			yield(model.Log{}, fmt.Errorf("unmarshal: %w", err))
+			return
+		}
 
-	cwData, err := decodeCloudwatchLogs(cwEvent.AWSLogs.Data)
-	if err != nil {
-		return fmt.Errorf("parse: %w", err)
-	}
+		decoded, err := base64.StdEncoding.DecodeString(e.AWSLogs.Data)
+		if err != nil {
+			yield(model.Log{}, fmt.Errorf("base64 decode: %w", err))
+			return
+		}
 
-	return h.handleCloudwatchData(ctx, cwData, out)
-}
+		data, err := decompressCloudwatchLogs(decoded)
+		if err != nil {
+			yield(model.Log{}, err)
+			return
+		}
 
-func decodeCloudwatchLogs(data string) (events.CloudwatchLogsData, error) {
-	raw, err := base64.StdEncoding.DecodeString(data)
-	if err != nil {
-		return events.CloudwatchLogsData{}, fmt.Errorf("base64 decode: %w", err)
+		for l, err := range h.handleCloudwatchData(data) {
+			if !yield(l, err) {
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
 	}
-	return decompressCloudwatchLogs(raw)
 }
 
 func decompressCloudwatchLogs(data []byte) (events.CloudwatchLogsData, error) {
 	zr, err := gzip.NewReader(bytes.NewBuffer(data))
 	if err != nil {
-		return events.CloudwatchLogsData{}, fmt.Errorf("gzip: %w", err)
+		return events.CloudwatchLogsData{}, fmt.Errorf("gzip reader: %w", err)
 	}
 	defer func() {
 		if err := zr.Close(); err != nil {
-			slog.Warn("failed to close gzip reader", slog.Any("error", err))
+			slog.Warn("close gzip reader", slog.Any("error", err))
 		}
 	}()
 
-	var cwData events.CloudwatchLogsData
-	if err := json.UnmarshalRead(zr, &cwData); err != nil {
-		return events.CloudwatchLogsData{}, fmt.Errorf("json decode: %w", err)
+	var d events.CloudwatchLogsData
+	if err := json.UnmarshalRead(zr, &d); err != nil {
+		return events.CloudwatchLogsData{}, fmt.Errorf("unmarshal read: %w", err)
 	}
-	return cwData, nil
+	return d, nil
 }
 
-func (h *cloudwatchHandler) handleCloudwatchData(ctx context.Context, cwData events.CloudwatchLogsData, out chan<- jsontext.Value) error {
-	if cwData.MessageType == "CONTROL_MESSAGE" {
-		return nil
-	}
-
-	base := h.newCloudwatchBaseEntry(cwData)
-	for _, event := range cwData.LogEvents {
-		entry := h.newCloudwatchLogEntry(event, base)
-		if h.filterer.ShouldExclude(entry.Message) {
-			continue
+func (h *cloudwatchHandler) handleCloudwatchData(data events.CloudwatchLogsData) iter.Seq2[model.Log, error] {
+	return func(yield func(model.Log, error) bool) {
+		if data.MessageType == "CONTROL_MESSAGE" {
+			return
 		}
 
-		if err := h.emit(ctx, out, entry); err != nil {
-			return err
+		clone := h.log.Clone()
+		clone.SetSource(cloudWatchSource(strings.ToLower(data.LogGroup), data.LogStream))
+		clone.SetHost(data.LogGroup)
+		clone.SetCloudwatchOrigin(data.LogGroup, data.LogStream, data.Owner)
+
+		if clone.Source == sourceLambda {
+			enrichLambdaLog(&clone, clone.Origin.ARN, data.LogGroup, data.LogStream)
+			if !clone.Tags.Has(model.EnvKey) {
+				clone.Tags.Add(model.EnvKey, "none")
+				clone.Tags = slices.Clip(clone.Tags)
+			}
+		}
+
+		for _, le := range data.LogEvents {
+			if h.filterer.ShouldExclude(le.Message) {
+				continue
+			}
+
+			l := clone
+			l.SetMessage(le.Message)
+			l.SetID(le.ID)
+			l.SetTimestamp(le.Timestamp)
+			l.SetService(string(l.Source))
+
+			if l.Source == sourceCloudTrail {
+				l.SetHost(cloudtrailHost(l.Message))
+			}
+
+			if l.Lambda.ARN != "" && !l.Tags.Has(model.ServiceKey) {
+				l.Tags.Add(model.ServiceKey, l.Service)
+			}
+
+			if !yield(l, nil) {
+				return
+			}
 		}
 	}
-
-	return nil
-}
-
-func (h *cloudwatchHandler) newCloudwatchBaseEntry(data events.CloudwatchLogsData) model.Log {
-	logGroup := data.LogGroup
-	logStream := data.LogStream
-	source := cloudWatchSource(strings.ToLower(logGroup), logStream)
-
-	entry := h.base.Clone()
-	entry.Source = cmp.Or(entry.Source, source)
-	entry.Host = logGroup
-	entry.SetCloudwatchOrigin(logGroup, logStream, data.Owner)
-
-	if entry.Source == sourceLambda {
-		enrichLambdaLog(&entry, entry.Origin.ARN, logGroup, logStream)
-		if !entry.Tags.Has(model.EnvKey) {
-			entry.Tags.Add(model.EnvKey, "none")
-		}
-	}
-
-	return entry
-}
-
-func (h *cloudwatchHandler) newCloudwatchLogEntry(event events.CloudwatchLogsLogEvent, entry model.Log) model.Log {
-	entry.SetMessage(event.Message)
-	entry.Service = cmp.Or(entry.Service, string(entry.Source))
-	entry.ID = event.ID
-	entry.Timestamp = event.Timestamp
-
-	if entry.Source == sourceCloudTrail {
-		entry.Host = cloudtrailHost(event.Message)
-	}
-
-	if entry.Lambda.ARN != "" && !entry.Tags.Has(model.ServiceKey) {
-		entry.Tags.Add(model.ServiceKey, entry.Service)
-	}
-
-	return entry
 }
 
 func cloudWatchSource(logGroup, logStream string) model.Source {

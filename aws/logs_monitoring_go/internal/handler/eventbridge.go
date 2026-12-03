@@ -6,13 +6,12 @@
 package handler
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
+	"iter"
 	"strings"
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
@@ -22,60 +21,68 @@ type eventBridgeHandler struct {
 	baseHandler
 }
 
-func (h *eventBridgeHandler) Handle(ctx context.Context, event jsontext.Value, out chan<- jsontext.Value) error {
-	source, err := eventBridgeSource(event)
-	if err != nil {
-		return err
-	}
-	slog.DebugContext(ctx, "processing eventbridge event", slog.String("source", string(source)))
-
-	switch source {
-	case sourceSecurityHub:
-		return h.securityHub(ctx, event, source, out)
-	default:
-		return h.eventBridge(ctx, event, source, out)
-	}
-}
-
-func (h *eventBridgeHandler) eventBridge(ctx context.Context, event jsontext.Value, source model.Source, out chan<- jsontext.Value) error {
-	message := string(event)
-	if h.filterer.ShouldExclude(message) {
-		return nil
-	}
-
-	entry := h.newEntry(source)
-	entry.SetMessage(message)
-
-	return h.emit(ctx, out, entry)
-}
-
-func (h *eventBridgeHandler) securityHub(ctx context.Context, event jsontext.Value, source model.Source, out chan<- jsontext.Value) error {
-	messages := separateFindings(event)
-	if len(messages) == 0 {
-		return h.eventBridge(ctx, event, source, out)
-	}
-
-	base := h.newEntry(source)
-	for _, message := range messages {
-		if h.filterer.ShouldExclude(message) {
-			continue
+func (h *eventBridgeHandler) Handle(ctx context.Context, awsevent jsontext.Value) iter.Seq2[model.Log, error] {
+	return func(yield func(model.Log, error) bool) {
+		source, err := eventBridgeSource(awsevent)
+		if err != nil {
+			yield(model.Log{}, err)
+			return
 		}
 
-		entry := base
-		entry.SetMessage(message)
+		clone := h.log.Clone()
+		clone.SetSource(source)
+		clone.SetService(string(clone.Source))
 
-		if err := h.emit(ctx, out, entry); err != nil {
-			return err
+		var messages iter.Seq2[string, error]
+		switch source {
+		case sourceSecurityHub:
+			messages = h.securityHub(awsevent)
+		default:
+			messages = h.eventBridge(awsevent)
+		}
+
+		for message, err := range messages {
+			if err != nil {
+				yield(model.Log{}, err)
+				return
+			}
+			if h.filterer.ShouldExclude(message) {
+				continue
+			}
+
+			l := clone
+			l.SetMessage(message)
+			if !yield(l, nil) {
+				return
+			}
 		}
 	}
-	return nil
 }
 
-func (h *eventBridgeHandler) newEntry(source model.Source) model.Log {
-	entry := h.base
-	entry.Source = cmp.Or(entry.Source, source)
-	entry.Service = cmp.Or(entry.Service, string(entry.Source))
-	return entry
+func (h *eventBridgeHandler) eventBridge(event jsontext.Value) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		yield(string(event), nil)
+	}
+}
+
+func (h *eventBridgeHandler) securityHub(event jsontext.Value) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		messages := separateFindings(event)
+		if len(messages) == 0 {
+			for message, err := range h.eventBridge(event) {
+				if !yield(message, err) {
+					return
+				}
+			}
+			return
+		}
+
+		for _, message := range messages {
+			if !yield(message, nil) {
+				return
+			}
+		}
+	}
 }
 
 func eventBridgeSource(event jsontext.Value) (model.Source, error) {

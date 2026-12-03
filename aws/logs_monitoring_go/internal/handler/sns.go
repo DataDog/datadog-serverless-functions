@@ -6,24 +6,29 @@
 package handler
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/jsontext"
+	"iter"
+
+	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 )
 
 type snsHandler struct {
 	baseHandler
 }
 
-func (h *snsHandler) Handle(ctx context.Context, event jsontext.Value, out chan<- jsontext.Value) error {
-	message := string(event)
-	if h.filterer.ShouldExclude(message) {
-		return nil
+func (h *snsHandler) Handle(ctx context.Context, awsevent jsontext.Value) iter.Seq2[model.Log, error] {
+	return func(yield func(model.Log, error) bool) {
+		message := string(awsevent)
+		if h.filterer.ShouldExclude(message) {
+			return
+		}
+
+		l := h.log.Clone()
+		l.SetMessage(message)
+		l.SetSource(sourceSNS)
+		if !yield(l, nil) {
+			return
+		}
 	}
-
-	entry := h.base
-	entry.SetMessage(message)
-	entry.Source = cmp.Or(entry.Source, sourceSNS)
-
-	return h.emit(ctx, out, entry)
 }

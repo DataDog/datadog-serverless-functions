@@ -11,6 +11,7 @@ import (
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/testutil"
+	"github.com/aws/aws-lambda-go/events"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,62 +22,72 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 	ctx := t.Context()
 
 	tests := map[string]struct {
-		event    jsontext.Value
-		config   *Config
-		chanSize int
-		want     []model.Log
-		wantErr  bool
+		event jsontext.Value
 	}{
 		"invalid JSON": {
-			event:   jsontext.Value(`not json`),
-			config:  &Config{Base: testutil.NewBase("", "", nil)},
-			wantErr: true,
+			event: jsontext.Value(`not json`),
 		},
 		"invalid base64": {
-			event:   jsontext.Value(`{"awslogs":{"data":"!!!not-base64!!!"}}`),
-			config:  &Config{Base: testutil.NewBase("", "", nil)},
-			wantErr: true,
+			event: jsontext.Value(`{"awslogs":{"data":"!!!not-base64!!!"}}`),
 		},
 		"invalid gzip": {
-			event:   testutil.MustCloudwatchEvent(t, []byte("not gzip")),
-			config:  &Config{Base: testutil.NewBase("", "", nil)},
-			wantErr: true,
+			event: testutil.MustCloudwatchEvent(t, []byte("not gzip")),
 		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			handler := &cloudwatchHandler{}
+
+			var gotErr error
+			for _, err := range handler.Handle(ctx, tc.event) {
+				gotErr = err
+				break
+			}
+
+			require.Error(t, gotErr)
+		})
+	}
+}
+
+func TestCloudwatchHandler_handleCloudwatchData(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		log  model.Log
+		data events.CloudwatchLogsData
+		want []model.Log
+	}{
 		"control message": {
-			event: testutil.MustCloudwatchEvent(t, testutil.MustGzipJSON(t, map[string]any{
-				"messageType": "CONTROL_MESSAGE",
-				"logGroup":    "/aws/lambda/test",
-				"logStream":   "stream",
-				"logEvents":   []map[string]any{},
-			})),
-			config: &Config{Base: testutil.NewBase("", "", nil)},
-			want:   nil,
+			data: events.CloudwatchLogsData{
+				MessageType: "CONTROL_MESSAGE",
+				LogGroup:    "/aws/lambda/test",
+				LogStream:   "stream",
+			},
 		},
 		"single log": {
-			event: testutil.MustCloudwatchEvent(t, testutil.MustGzipJSON(t, map[string]any{
-				"messageType": "DATA_MESSAGE",
-				"owner":       "601427279990",
-				"logGroup":    "/aws/lambda/testing-datadog",
-				"logStream":   "2024/10/10/[$LATEST]20bddfd5a2dc4c6b97ac02800eae90d0",
-				"logEvents": []map[string]any{
-					{"id": "ev1", "timestamp": 1583425836114, "message": "hello"},
+			data: events.CloudwatchLogsData{
+				MessageType: "DATA_MESSAGE",
+				Owner:       "601427279990",
+				LogGroup:    "/aws/lambda/testing-datadog",
+				LogStream:   "2024/10/10/[$LATEST]20bddfd5a2dc4c6b97ac02800eae90d0",
+				LogEvents: []events.CloudwatchLogsLogEvent{
+					{ID: "ev1", Timestamp: 1583425836114, Message: "hello"},
 				},
-			})),
-			config:   &Config{Base: testutil.NewBase("", "", nil)},
-			chanSize: 1,
+			},
 			want: []model.Log{
 				{
-					Message:        "hello",
-					Source:         "lambda",
-					SourceCategory: "aws",
-					Service:        "testing-datadog",
-					Host:           "arn:aws:lambda:us-east-1:123456789012:function:testing-datadog",
-					Tags:           model.Tags{"functionname:testing-datadog", "env:none", "service:testing-datadog"},
-					ID:             "ev1",
-					Timestamp:      1583425836114,
-					Lambda:         model.LambdaLog{ARN: "arn:aws:lambda:us-east-1:123456789012:function:testing-datadog"},
+					Message:   "hello",
+					Source:    "lambda",
+					Service:   "testing-datadog",
+					Host:      "function:testing-datadog",
+					Tags:      model.Tags{"functionname:testing-datadog", "env:none", "service:testing-datadog"},
+					ID:        "ev1",
+					Timestamp: 1583425836114,
+					Lambda:    model.LambdaLog{ARN: "function:testing-datadog"},
 					Origin: model.Origin{
-						LambdaOrigin: model.LambdaOrigin{ARN: "arn:aws:lambda:us-east-1:123456789012:function:forwarder"},
 						Cloudwatch: model.CloudwatchOrigin{
 							LogGroup:  "/aws/lambda/testing-datadog",
 							LogStream: "2024/10/10/[$LATEST]20bddfd5a2dc4c6b97ac02800eae90d0",
@@ -87,72 +98,64 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 			},
 		},
 		"multiple log events": {
-			event: testutil.MustCloudwatchEvent(t, testutil.MustGzipJSON(t, map[string]any{
-				"messageType": "DATA_MESSAGE",
-				"owner":       "111111111111",
-				"logGroup":    "/aws/lambda/fn",
-				"logStream":   "stream",
-				"logEvents": []map[string]any{
-					{"id": "a1", "timestamp": 1000, "message": "first"},
-					{"id": "a2", "timestamp": 2000, "message": "second"},
+			data: events.CloudwatchLogsData{
+				MessageType: "DATA_MESSAGE",
+				Owner:       "111111111111",
+				LogGroup:    "/aws/lambda/fn",
+				LogStream:   "stream",
+				LogEvents: []events.CloudwatchLogsLogEvent{
+					{ID: "a1", Timestamp: 1000, Message: "first"},
+					{ID: "a2", Timestamp: 2000, Message: "second"},
 				},
-			})),
-			config:   &Config{Base: testutil.NewBase("", "", nil)},
-			chanSize: 2,
+			},
 			want: []model.Log{
 				{
-					Message: "first", Source: "lambda", SourceCategory: "aws",
+					Message: "first", Source: "lambda",
 					Service: "fn",
-					Host:    "arn:aws:lambda:us-east-1:123456789012:function:fn",
+					Host:    "function:fn",
 					Tags:    model.Tags{"functionname:fn", "env:none", "service:fn"},
 					ID:      "a1", Timestamp: 1000,
-					Lambda: model.LambdaLog{ARN: "arn:aws:lambda:us-east-1:123456789012:function:fn"},
+					Lambda: model.LambdaLog{ARN: "function:fn"},
 					Origin: model.Origin{
-						LambdaOrigin: model.LambdaOrigin{ARN: "arn:aws:lambda:us-east-1:123456789012:function:forwarder"},
-						Cloudwatch:   model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream", Owner: "111111111111"},
+						Cloudwatch: model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream", Owner: "111111111111"},
 					},
 				},
 				{
-					Message: "second", Source: "lambda", SourceCategory: "aws",
+					Message: "second", Source: "lambda",
 					Service: "fn",
-					Host:    "arn:aws:lambda:us-east-1:123456789012:function:fn",
+					Host:    "function:fn",
 					Tags:    model.Tags{"functionname:fn", "env:none", "service:fn"},
 					ID:      "a2", Timestamp: 2000,
-					Lambda: model.LambdaLog{ARN: "arn:aws:lambda:us-east-1:123456789012:function:fn"},
+					Lambda: model.LambdaLog{ARN: "function:fn"},
 					Origin: model.Origin{
-						LambdaOrigin: model.LambdaOrigin{ARN: "arn:aws:lambda:us-east-1:123456789012:function:forwarder"},
-						Cloudwatch:   model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream", Owner: "111111111111"},
+						Cloudwatch: model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream", Owner: "111111111111"},
 					},
 				},
 			},
 		},
 		"cloudtrail with ec2 host": {
-			event: testutil.MustCloudwatchEvent(t, testutil.MustGzipJSON(t, map[string]any{
-				"messageType": "DATA_MESSAGE",
-				"owner":       "601427279990",
-				"logGroup":    "cloudtrail-logs",
-				"logStream":   "601427279990_CloudTrail_us-east-1",
-				"logEvents": []map[string]any{
+			data: events.CloudwatchLogsData{
+				MessageType: "DATA_MESSAGE",
+				Owner:       "601427279990",
+				LogGroup:    "cloudtrail-logs",
+				LogStream:   "601427279990_CloudTrail_us-east-1",
+				LogEvents: []events.CloudwatchLogsLogEvent{
 					{
-						"id":        "ct1",
-						"timestamp": 1620000000000,
-						"message":   `{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:sts::601427279990:assumed-role/MyRole/i-08014e4f62ccf762d"}}`,
+						ID:        "ct1",
+						Timestamp: 1620000000000,
+						Message:   `{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:sts::601427279990:assumed-role/MyRole/i-08014e4f62ccf762d"}}`,
 					},
 				},
-			})),
-			config:   &Config{Base: testutil.NewBase("", "", nil)},
-			chanSize: 1,
+			},
 			want: []model.Log{
 				{
-					Message:        `{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:sts::601427279990:assumed-role/MyRole/i-08014e4f62ccf762d"}}`,
-					Source:         "cloudtrail",
-					SourceCategory: "aws",
-					Service:        "cloudtrail",
-					Host:           "i-08014e4f62ccf762d",
-					ID:             "ct1",
-					Timestamp:      1620000000000,
+					Message:   `{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:sts::601427279990:assumed-role/MyRole/i-08014e4f62ccf762d"}}`,
+					Source:    "cloudtrail",
+					Service:   "cloudtrail",
+					Host:      "i-08014e4f62ccf762d",
+					ID:        "ct1",
+					Timestamp: 1620000000000,
 					Origin: model.Origin{
-						LambdaOrigin: model.LambdaOrigin{ARN: testutil.ARN},
 						Cloudwatch: model.CloudwatchOrigin{
 							LogGroup:  "cloudtrail-logs",
 							LogStream: "601427279990_CloudTrail_us-east-1",
@@ -163,32 +166,27 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 			},
 		},
 		"cloudtrail without ec2 host": {
-			event: testutil.MustCloudwatchEvent(t, testutil.MustGzipJSON(t, map[string]any{
-				"messageType": "DATA_MESSAGE",
-				"owner":       "601427279990",
-				"logGroup":    "cloudtrail-logs",
-				"logStream":   "601427279990_CloudTrail_us-east-1",
-				"logEvents": []map[string]any{
+			data: events.CloudwatchLogsData{
+				MessageType: "DATA_MESSAGE",
+				Owner:       "601427279990",
+				LogGroup:    "cloudtrail-logs",
+				LogStream:   "601427279990_CloudTrail_us-east-1",
+				LogEvents: []events.CloudwatchLogsLogEvent{
 					{
-						"id":        "ct2",
-						"timestamp": 1620000000000,
-						"message":   `{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:iam::601427279990:user/admin"}}`,
+						ID:        "ct2",
+						Timestamp: 1620000000000,
+						Message:   `{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:iam::601427279990:user/admin"}}`,
 					},
 				},
-			})),
-			config:   &Config{Base: testutil.NewBase("", "", nil)},
-			chanSize: 1,
+			},
 			want: []model.Log{
 				{
-					Message:        `{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:iam::601427279990:user/admin"}}`,
-					Source:         "cloudtrail",
-					SourceCategory: "aws",
-					Service:        "cloudtrail",
-					Host:           "",
-					ID:             "ct2",
-					Timestamp:      1620000000000,
+					Message:   `{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:iam::601427279990:user/admin"}}`,
+					Source:    "cloudtrail",
+					Service:   "cloudtrail",
+					ID:        "ct2",
+					Timestamp: 1620000000000,
 					Origin: model.Origin{
-						LambdaOrigin: model.LambdaOrigin{ARN: testutil.ARN},
 						Cloudwatch: model.CloudwatchOrigin{
 							LogGroup:  "cloudtrail-logs",
 							LogStream: "601427279990_CloudTrail_us-east-1",
@@ -198,56 +196,50 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 				},
 			},
 		},
-		"config overrides source, service and tags": {
-			event: testutil.MustCloudwatchEvent(t, testutil.MustGzipJSON(t, map[string]any{
-				"messageType": "DATA_MESSAGE",
-				"owner":       "111111111111",
-				"logGroup":    "/aws/lambda/fn",
-				"logStream":   "stream",
-				"logEvents": []map[string]any{
-					{"id": "ev1", "timestamp": 1000, "message": "hello"},
+		"base overrides source, service and tags": {
+			log: model.Log{Service: "custom-service", Source: "custom-source", Tags: model.Tags{"env:prod", "team:infra"}},
+			data: events.CloudwatchLogsData{
+				MessageType: "DATA_MESSAGE",
+				Owner:       "111111111111",
+				LogGroup:    "/aws/lambda/fn",
+				LogStream:   "stream",
+				LogEvents: []events.CloudwatchLogsLogEvent{
+					{ID: "ev1", Timestamp: 1000, Message: "hello"},
 				},
-			})),
-			config: &Config{
-				Base: testutil.NewBase("custom-service", "custom-source", model.Tags{"env:prod", "team:infra"}),
 			},
-			chanSize: 1,
 			want: []model.Log{
 				{
-					Message: "hello", Source: "custom-source", SourceCategory: "aws",
+					Message: "hello", Source: "custom-source",
 					Service: "custom-service",
 					Tags:    model.Tags{"env:prod", "team:infra"},
 					Host:    "/aws/lambda/fn", ID: "ev1", Timestamp: 1000,
 					Origin: model.Origin{
-						LambdaOrigin: model.LambdaOrigin{ARN: "arn:aws:lambda:us-east-1:123456789012:function:forwarder"},
-						Cloudwatch:   model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream", Owner: "111111111111"},
+						Cloudwatch: model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream", Owner: "111111111111"},
 					},
 				},
 			},
 		},
 		"lambda keeps configured env and skips env:none": {
-			event: testutil.MustCloudwatchEvent(t, testutil.MustGzipJSON(t, map[string]any{
-				"messageType": "DATA_MESSAGE",
-				"owner":       "111111111111",
-				"logGroup":    "/aws/lambda/fn",
-				"logStream":   "stream",
-				"logEvents": []map[string]any{
-					{"id": "ev1", "timestamp": 1000, "message": "hello"},
+			log: model.Log{Tags: model.Tags{"env:prod"}},
+			data: events.CloudwatchLogsData{
+				MessageType: "DATA_MESSAGE",
+				Owner:       "111111111111",
+				LogGroup:    "/aws/lambda/fn",
+				LogStream:   "stream",
+				LogEvents: []events.CloudwatchLogsLogEvent{
+					{ID: "ev1", Timestamp: 1000, Message: "hello"},
 				},
-			})),
-			config:   &Config{Base: testutil.NewBase("", "", model.Tags{"env:prod"})},
-			chanSize: 1,
+			},
 			want: []model.Log{
 				{
-					Message: "hello", Source: "lambda", SourceCategory: "aws",
+					Message: "hello", Source: "lambda",
 					Service: "fn",
-					Host:    "arn:aws:lambda:us-east-1:123456789012:function:fn",
+					Host:    "function:fn",
 					Tags:    model.Tags{"env:prod", "functionname:fn", "service:fn"},
 					ID:      "ev1", Timestamp: 1000,
-					Lambda: model.LambdaLog{ARN: "arn:aws:lambda:us-east-1:123456789012:function:fn"},
+					Lambda: model.LambdaLog{ARN: "function:fn"},
 					Origin: model.Origin{
-						LambdaOrigin: model.LambdaOrigin{ARN: "arn:aws:lambda:us-east-1:123456789012:function:forwarder"},
-						Cloudwatch:   model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream", Owner: "111111111111"},
+						Cloudwatch: model.CloudwatchOrigin{LogGroup: "/aws/lambda/fn", LogStream: "stream", Owner: "111111111111"},
 					},
 				},
 			},
@@ -258,20 +250,15 @@ func TestCloudwatchHandler_Handle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			out := make(chan jsontext.Value, tc.chanSize)
-			handler := &cloudwatchHandler{baseHandler: newBase(tc.config, nil, nil)}
+			handler := &cloudwatchHandler{baseHandler: baseHandler{log: tc.log}}
 
-			err := handler.Handle(ctx, tc.event, out)
-			close(out)
-
-			got := testutil.Drain(t, out)
-
-			if tc.wantErr {
-				require.Error(t, err)
-				return
+			var got []model.Log
+			for entry, err := range handler.handleCloudwatchData(tc.data) {
+				require.NoError(t, err)
+				got = append(got, entry)
 			}
-			require.NoError(t, err)
-			testutil.AssertJSONEntries(t, tc.want, got)
+
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

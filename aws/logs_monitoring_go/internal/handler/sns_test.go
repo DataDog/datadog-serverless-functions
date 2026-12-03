@@ -7,61 +7,37 @@ package handler
 
 import (
 	"encoding/json/jsontext"
+	"regexp"
 	"testing"
 
+	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/filterer"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
 func TestSNSHandler_Handle(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
-
 	snsEvent := jsontext.Value(`{"EventSource":"aws:sns","Sns":{"Type":"Notification","Message":"hello world","TopicArn":"arn:aws:sns:us-east-1:123456789012:my-topic"}}`)
 
 	tests := map[string]struct {
-		event jsontext.Value
-		cfg   *Config
-		want  []model.Log
+		log      model.Log
+		filterer *filterer.Filterer
+		want     []model.Log
 	}{
-		"basic event": {
-			event: snsEvent,
-			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
-			want: []model.Log{
-				{
-					Message:        string(snsEvent),
-					Source:         "sns",
-					SourceCategory: "aws",
-					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
-				},
-			},
+		"no base source source defaults to sns": {
+			want: []model.Log{{Message: string(snsEvent), Source: sourceSNS}},
 		},
-		"custom source override": {
-			event: snsEvent,
-			cfg:   &Config{Base: testutil.NewBase("", "custom-source", nil)},
-			want: []model.Log{
-				{
-					Message:        string(snsEvent),
-					Source:         "custom-source",
-					SourceCategory: "aws",
-					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
-				},
-			},
+		"base source set source is preserved": {
+			log:  model.Log{Source: "custom-source"},
+			want: []model.Log{{Message: string(snsEvent), Source: "custom-source"}},
 		},
-		"custom service override": {
-			event: snsEvent,
-			cfg:   &Config{Base: testutil.NewBase("my-svc", "", nil)},
-			want: []model.Log{
-				{
-					Message:        string(snsEvent),
-					Source:         "sns",
-					SourceCategory: "aws",
-					Service:        "my-svc",
-					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
-				},
-			},
+		"base service set service is preserved": {
+			log:  model.Log{Service: "my-svc"},
+			want: []model.Log{{Message: string(snsEvent), Source: sourceSNS, Service: "my-svc"}},
+		},
+		"excluded message yields no entries": {
+			filterer: filterer.New(nil, regexp.MustCompile(".*")),
 		},
 	}
 
@@ -69,17 +45,15 @@ func TestSNSHandler_Handle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := &snsHandler{baseHandler: newBase(tc.cfg, nil, nil)}
-			out := make(chan jsontext.Value, len(tc.want))
+			h := &snsHandler{baseHandler: baseHandler{log: tc.log, filterer: tc.filterer}}
 
-			err := handler.Handle(ctx, tc.event, out)
-			close(out)
+			var got []model.Log
+			for entry, err := range h.Handle(t.Context(), snsEvent) {
+				require.NoError(t, err)
+				got = append(got, entry)
+			}
 
-			require.NoError(t, err)
-
-			got := testutil.Drain(t, out)
-
-			testutil.AssertJSONEntries(t, tc.want, got)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

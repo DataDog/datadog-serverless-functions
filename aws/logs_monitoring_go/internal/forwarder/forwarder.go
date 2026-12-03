@@ -71,12 +71,7 @@ func WithStepFunctionsTrace() Option {
 	}
 }
 
-func New(client *http.Client, url, version string, opts ...Option) (*Forwarder, error) {
-	b, err := batcher.New(maxLogSize, maxBatchSize, maxLogsPerBatch)
-	if err != nil {
-		return nil, fmt.Errorf("batcher: %w", err)
-	}
-
+func New(client *http.Client, url, version string, opts ...Option) *Forwarder {
 	f := &Forwarder{
 		client: client,
 		url:    url,
@@ -85,14 +80,14 @@ func New(client *http.Client, url, version string, opts ...Option) (*Forwarder, 
 			evpOriginVersionHeader: []string{version},
 			"Content-Type":         []string{"application/json"},
 		},
-		batcher: b,
+		batcher: batcher.New(maxLogSize, maxBatchSize, maxLogsPerBatch),
 	}
 
 	for _, opt := range opts {
 		opt(f)
 	}
 
-	return f, nil
+	return f
 }
 
 func (f *Forwarder) Start(

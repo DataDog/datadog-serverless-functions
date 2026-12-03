@@ -10,8 +10,10 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"iter"
 	"log/slog"
 
+	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
 	"github.com/aws/aws-lambda-go/events"
 )
 
@@ -19,24 +21,31 @@ type kinesisHandler struct {
 	baseHandler
 }
 
-func (h *kinesisHandler) Handle(ctx context.Context, event jsontext.Value, out chan<- jsontext.Value) error {
-	var kinesisEvent events.KinesisEvent
-	if err := json.Unmarshal(event, &kinesisEvent); err != nil {
-		return fmt.Errorf("unmarshal: %w", err)
-	}
-
-	cw := cloudwatchHandler{baseHandler: h.baseHandler}
-	for i, record := range kinesisEvent.Records {
-		cwData, err := decompressCloudwatchLogs(record.Kinesis.Data)
-		if err != nil {
-			slog.WarnContext(ctx, "skipping kinesis record", slog.Int("i", i), slog.Any("error", err))
-			continue
+func (h *kinesisHandler) Handle(ctx context.Context, awsevent jsontext.Value) iter.Seq2[model.Log, error] {
+	return func(yield func(model.Log, error) bool) {
+		var e events.KinesisEvent
+		if err := json.Unmarshal(awsevent, &e); err != nil {
+			yield(model.Log{}, fmt.Errorf("unmarshal: %w", err))
+			return
 		}
 
-		if err := cw.handleCloudwatchData(ctx, cwData, out); err != nil {
-			slog.WarnContext(ctx, "skipping kinesis record", slog.Int("i", i), slog.Any("error", err))
-			continue
+		h2 := cloudwatchHandler{baseHandler: h.baseHandler}
+		for _, record := range e.Records {
+			data, err := decompressCloudwatchLogs(record.Kinesis.Data)
+			if err != nil {
+				slog.WarnContext(ctx, "kinesis record", slog.Any("error", err))
+				continue
+			}
+
+			for l, err := range h2.handleCloudwatchData(data) {
+				if err != nil {
+					slog.WarnContext(ctx, "kinesis record", slog.Any("error", err))
+					break
+				}
+				if !yield(l, nil) {
+					return
+				}
+			}
 		}
 	}
-	return nil
 }

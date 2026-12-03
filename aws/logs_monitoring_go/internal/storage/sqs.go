@@ -67,10 +67,7 @@ func (s *SQS) Store(ctx context.Context, batch Batch) error {
 	out := make(chan jsontext.Value)
 	eg.Go(func() error {
 		defer close(out)
-		b, err := batcher.New(maxMessageSize, maxSizePerSQSMessage, 0)
-		if err != nil {
-			return fmt.Errorf("batcher: %w", err)
-		}
+		b := batcher.New(maxMessageSize, maxSizePerSQSMessage, 0)
 		return b.Start(ctx, in, out)
 	})
 

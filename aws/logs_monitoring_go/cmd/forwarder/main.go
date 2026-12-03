@@ -13,8 +13,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -77,12 +75,6 @@ func main() {
 		slog.Error("validate API key", slog.Any("error", err))
 	}
 
-	s3Client, err := sdkclient.GetS3()
-	if err != nil {
-		slog.Error("s3 client", slog.Any("error", err))
-		os.Exit(1)
-	}
-
 	var lambdaClient sdkclient.Lambda
 	if cfg.AdditionalTargets != nil {
 		if lambdaClient, err = sdkclient.GetLambda(); err != nil {
@@ -104,22 +96,22 @@ func main() {
 		opts = append(opts, forwarder.WithStepFunctionsTrace())
 	}
 
-	fwd, err := forwarder.New(newLogIntakeClient(apiKeySource, cfg.CompressionLevel), cfg.IntakeURL, Version, opts...)
+	s3Client, err := sdkclient.GetS3()
 	if err != nil {
-		slog.Error("new forwarder", slog.Any("error", err))
+		slog.Error("s3 client", slog.Any("error", err))
 		os.Exit(1)
 	}
 
-	p := pipeline.New(
-		scrubber.New(cfg.ScrubbingRegex, cfg.ScrubbingReplacement, cfg.ScrubIP, cfg.ScrubEmail),
-		filterer.New(cfg.FilterInclude, cfg.FilterExclude),
-		fwd,
-		s3Client,
-	)
-
-	hcfg := newHandlerConfig(&cfg)
-
-	lambda.Start(handleRequest(p, hcfg, lambdaClient, cfg.AdditionalTargets))
+	p := pipeline.Pipeline{Processor: &handler.Processor{
+		Log:      model.NewLog(cfg.Tags, cfg.Source, lambdacontext.FunctionName, Version),
+		Scrubber: scrubber.New(cfg.ScrubbingRegex, cfg.ScrubbingReplacement, cfg.ScrubIP, cfg.ScrubEmail),
+		Filterer: filterer.New(cfg.FilterInclude, cfg.FilterExclude),
+		Options: handler.Options{
+			S3Client:            s3Client,
+			S3MultilineLogRegex: cfg.S3MultilineLogRegex,
+		},
+	}, Forwarder: forwarder.New(newLogIntakeClient(apiKeySource, cfg.CompressionLevel), cfg.IntakeURL, Version, opts...)}
+	lambda.Start(handleRequest(p, lambdaClient, cfg.AdditionalTargets))
 }
 
 func newStorage(cfg *config.Config) (storage.Storage, error) {
@@ -142,12 +134,11 @@ func newStorage(cfg *config.Config) (storage.Storage, error) {
 	return nil, nil
 }
 
-func handleRequest(p pipeline.Pipeline, hcfg handler.Config, lambdaClient sdkclient.Lambda, targets []string) func(ctx context.Context, awsevent jsontext.Value) (any, error) {
+func handleRequest(p pipeline.Pipeline, lambdaClient sdkclient.Lambda, targets []string) func(ctx context.Context, awsevent jsontext.Value) (any, error) {
 	return func(ctx context.Context, awsevent jsontext.Value) (any, error) {
 		slog.DebugContext(ctx, "invocation start", slog.String("event", string(awsevent)))
 
 		var wg sync.WaitGroup
-
 		var invokeErr error
 		if targets != nil {
 			wg.Go(func() {
@@ -155,9 +146,10 @@ func handleRequest(p pipeline.Pipeline, hcfg handler.Config, lambdaClient sdkcli
 			})
 		}
 
-		hcfg.Base.SetLambdaOrigin(lambdaOrigin(ctx))
+		arn, version := lambdaOrigin(ctx)
+		p.Processor.Log.SetLambdaOrigin(arn, version)
 
-		result, pipelineErr := p.Start(ctx, hcfg, awsevent)
+		result, pipelineErr := p.Start(ctx, awsevent)
 
 		wg.Wait()
 
@@ -173,24 +165,14 @@ func handleRequest(p pipeline.Pipeline, hcfg handler.Config, lambdaClient sdkcli
 	}
 }
 
-func newHandlerConfig(cfg *config.Config) handler.Config {
-	service, tags := model.ParseTags(cfg.Tags)
-
-	if cfg.Source != "" {
-		tags.Add(model.SourceOverriddenKey, "true")
+func lambdaOrigin(ctx context.Context) (arn, version string) {
+	if lambdacontext.FunctionVersion != "$LATEST" {
+		version = lambdacontext.FunctionVersion
 	}
-	tags.Add(model.ForwarderNameKey, strings.ToLower(lambdacontext.FunctionName))
-	tags.Add(model.ForwarderVersionKey, Version)
-
-	base := model.NewLog()
-	base.Service = service
-	base.Source = handler.CustomSource(cfg.Source)
-	base.Tags = slices.Clip(tags)
-
-	return handler.Config{
-		Base:                base,
-		S3MultilineLogRegex: cfg.S3MultilineLogRegex,
+	if lc, ok := lambdacontext.FromContext(ctx); ok {
+		arn = lc.InvokedFunctionArn
 	}
+	return arn, version
 }
 
 func sqsResponse(unprocessed []string) events.SQSEventResponse {
@@ -200,16 +182,6 @@ func sqsResponse(unprocessed []string) events.SQSEventResponse {
 	}
 
 	return response
-}
-
-func lambdaOrigin(ctx context.Context) (arn, version string) {
-	if lambdacontext.FunctionVersion != "$LATEST" {
-		version = lambdacontext.FunctionVersion
-	}
-	if lc, ok := lambdacontext.FromContext(ctx); ok {
-		arn = lc.InvokedFunctionArn
-	}
-	return arn, version
 }
 
 func newAPIKeySource(cfg config.Config) (apikey.APIKeySource, error) {

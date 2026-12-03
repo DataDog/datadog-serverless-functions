@@ -66,9 +66,10 @@ func TestHandleRequest(t *testing.T) {
 			ctx := testutil.LambdaContext(t)
 			event := load(t, input)
 
-			p := newPipeline(t, rec.URL, rec.Client())
+			fwd := forwarder.New(rec.Client(), rec.URL, Version)
+			p := pipeline.Pipeline{Processor: &handler.Processor{Log: model.Log{SourceCategory: "aws"}}, Forwarder: fwd}
 
-			_, err := handleRequest(p, handler.Config{Base: model.NewLog()}, nil, nil)(ctx, event)
+			_, err := handleRequest(p, nil, nil)(ctx, event)
 
 			require.NoError(t, err)
 			require.NotEmpty(t, rec.request, "recorder received no requests")
@@ -190,9 +191,10 @@ func TestHandleRequestSQSReportsUnprocessedRecords(t *testing.T) {
 		testutil.SQSRecord("msg-3", `{"Type":"Notification","Message":"three"}`),
 	)
 
-	p := newPipeline(t, srv.URL, srv.Client())
+	fwd := forwarder.New(srv.Client(), srv.URL, Version)
+	p := pipeline.Pipeline{Processor: &handler.Processor{}, Forwarder: fwd}
 
-	out, err := handleRequest(p, handler.Config{Base: model.NewLog()}, nil, nil)(testutil.LambdaContext(t), event)
+	out, err := handleRequest(p, nil, nil)(testutil.LambdaContext(t), event)
 
 	require.NoError(t, err)
 	require.Equal(t, events.SQSEventResponse{BatchItemFailures: []events.SQSBatchItemFailure{
@@ -213,20 +215,12 @@ func TestHandleRequestSQSKeepsResponseWhenInvokeTargetsFails(t *testing.T) {
 
 	event := testutil.MustSQSEvent(t, testutil.SQSRecord("msg-1", `{"Type":"Notification","Message":"one"}`))
 
-	p := newPipeline(t, srv.URL, srv.Client())
+	fwd := forwarder.New(srv.Client(), srv.URL, Version)
+	p := pipeline.Pipeline{Processor: &handler.Processor{}, Forwarder: fwd}
 
 	targets := []string{"arn:aws:lambda:us-east-1:123456789012:function:target"}
-	out, err := handleRequest(p, handler.Config{Base: model.NewLog()}, lambdaClient, targets)(testutil.LambdaContext(t), event)
+	out, err := handleRequest(p, lambdaClient, targets)(testutil.LambdaContext(t), event)
 
 	require.NoError(t, err)
 	require.Equal(t, events.SQSEventResponse{}, out)
-}
-
-func newPipeline(t *testing.T, intakeURL string, client *http.Client) pipeline.Pipeline {
-	t.Helper()
-
-	fwd, err := forwarder.New(client, intakeURL, Version)
-	require.NoError(t, err)
-
-	return pipeline.New(nil, nil, fwd, nil)
 }

@@ -19,7 +19,7 @@ var (
 	ec2InstanceRegexp = regexp.MustCompile(`^arn:(?:aws|aws-cn|aws-us-gov|aws-iso|aws-iso-b):sts::.*?:assumed-role/(?P<role>.*?)/(?P<host>i-([0-9a-f]{8}|[0-9a-f]{17}))$`)
 )
 
-func decodeCloudTrail(r io.Reader) iter.Seq2[string, error] {
+func CloudTrail(r io.Reader) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		dec := jsontext.NewDecoder(r)
 

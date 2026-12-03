@@ -12,12 +12,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/filterer"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/forwarder"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/handler"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/parser"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/scrubber"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/sdkclient"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -27,34 +24,18 @@ type Result struct {
 }
 
 type Pipeline struct {
-	scrubber  *scrubber.Scrubber
-	filterer  *filterer.Filterer
-	forwarder *forwarder.Forwarder
-	s3Client  sdkclient.S3
+	Processor *handler.Processor
+	Forwarder *forwarder.Forwarder
 }
 
-func New(
-	scrub *scrubber.Scrubber,
-	filter *filterer.Filterer,
-	fwd *forwarder.Forwarder,
-	s3Client sdkclient.S3,
-) Pipeline {
-	return Pipeline{
-		scrubber:  scrub,
-		filterer:  filter,
-		forwarder: fwd,
-		s3Client:  s3Client,
-	}
-}
-
-func (p Pipeline) Start(ctx context.Context, hcfg handler.Config, awsevent jsontext.Value) (Result, error) {
+func (p Pipeline) Start(ctx context.Context, awsevent jsontext.Value) (Result, error) {
 	if parser.IsSQS(awsevent) {
 		events, err := parser.SQS(awsevent)
 		if err != nil {
 			return Result{}, err
 		}
 
-		return p.startSQS(ctx, hcfg, events), nil
+		return p.startSQS(ctx, events), nil
 	}
 
 	event, err := parser.Parse(awsevent)
@@ -63,14 +44,13 @@ func (p Pipeline) Start(ctx context.Context, hcfg handler.Config, awsevent jsont
 	}
 
 	if event.ContentType == parser.ContentTypeRetry {
-		slog.DebugContext(ctx, "retry event received, processing stored batches")
-		return Result{}, p.forwarder.Retry(ctx)
+		return Result{}, p.Forwarder.Retry(ctx)
 	}
 
-	return Result{}, p.run(ctx, hcfg, event, forwarder.ToIntake)
+	return Result{}, p.run(ctx, event, forwarder.ToIntake)
 }
 
-func (p Pipeline) startSQS(ctx context.Context, hcfg handler.Config, events []parser.SQSEvent) Result {
+func (p Pipeline) startSQS(ctx context.Context, events []parser.SQSEvent) Result {
 	result := Result{SQSBatch: true}
 
 	requeue := func(unprocessed ...parser.SQSEvent) {
@@ -83,7 +63,7 @@ func (p Pipeline) startSQS(ctx context.Context, hcfg handler.Config, events []pa
 	for i, event := range events {
 		err := event.Err
 		if err == nil {
-			err = p.run(ctx, hcfg, event.Event, delivery)
+			err = p.run(ctx, event.Event, delivery)
 		}
 		if err == nil {
 			continue
@@ -131,34 +111,26 @@ func (p Pipeline) startSQS(ctx context.Context, hcfg handler.Config, events []pa
 	return result
 }
 
-func (p Pipeline) run(
-	ctx context.Context,
-	hcfg handler.Config,
-	event parser.Event,
-	delivery forwarder.Delivery,
-) error {
-	slog.DebugContext(ctx, "processing event", slog.String("content_type", event.ContentType.String()))
-
+func (p Pipeline) run(ctx context.Context, event parser.Event, delivery forwarder.Delivery) error {
 	eg, ctx := errgroup.WithContext(ctx)
 
-	entries := make(chan jsontext.Value)
+	logsCh := make(chan jsontext.Value)
 	eg.Go(func() error {
-		defer close(entries)
-		h, err := handler.New(hcfg, p.scrubber, p.filterer, p.s3Client, event.ContentType)
-		if err != nil {
-			return fmt.Errorf("new handler: %w", err)
+		defer close(logsCh)
+		if err := p.Processor.SetHandlerFrom(event.ContentType); err != nil {
+			return fmt.Errorf("set handler: %w", err)
 		}
-
-		if err := h.Handle(ctx, event.Payload, entries); err != nil {
-			return fmt.Errorf("handle: %w", err)
+		if err := p.Processor.Run(ctx, event.Payload, logsCh); err != nil {
+			return err
+		}
+		return nil
+	})
+	eg.Go(func() error {
+		if err := p.Forwarder.Start(ctx, logsCh, forwarder.StorageTag(event.ContentType), delivery); err != nil {
+			return fmt.Errorf("forwarder start: %w", err)
 		}
 		return nil
 	})
 
-	err := p.forwarder.Start(ctx, entries, forwarder.StorageTag(event.ContentType), delivery)
-	if waitErr := eg.Wait(); waitErr != nil {
-		return errors.Join(err, waitErr)
-	}
-
-	return err
+	return eg.Wait()
 }

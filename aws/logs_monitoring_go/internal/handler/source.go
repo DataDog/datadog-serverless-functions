@@ -15,6 +15,7 @@ const (
 	sourceS3          model.Source = "s3"
 	sourceSecurityHub model.Source = "securityhub"
 	sourceSNS         model.Source = "sns"
+	sourceVPC         model.Source = "vpc"
 	sourceWAF         model.Source = "waf"
 )
 

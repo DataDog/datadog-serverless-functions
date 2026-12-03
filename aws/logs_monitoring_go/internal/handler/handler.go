@@ -8,68 +8,17 @@ package handler
 import (
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"fmt"
-	"regexp"
+	"iter"
 
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/concurrent"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/filterer"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/parser"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/scrubber"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/sdkclient"
 )
 
 type Handler interface {
-	Handle(ctx context.Context, event jsontext.Value, out chan<- jsontext.Value) error
-}
-
-type Config struct {
-	Base                model.Log
-	S3MultilineLogRegex *regexp.Regexp
-}
-
-func New(hcfg Config, scrub *scrubber.Scrubber, filter *filterer.Filterer, s3Client sdkclient.S3, ct parser.ContentType) (Handler, error) {
-	base := newBase(&hcfg, scrub, filter)
-
-	switch ct {
-
-	case parser.ContentTypeCloudwatchLogs:
-		return &cloudwatchHandler{baseHandler: base}, nil
-
-	case parser.ContentTypeS3:
-		return newS3(base, s3Client), nil
-
-	case parser.ContentTypeKinesis:
-		return &kinesisHandler{baseHandler: base}, nil
-
-	case parser.ContentTypeEventBridge:
-		return &eventBridgeHandler{baseHandler: base}, nil
-
-	case parser.ContentTypeSNS:
-		return &snsHandler{baseHandler: base}, nil
-
-	default:
-		return nil, fmt.Errorf("unsupported content type: %v", ct)
-	}
+	Handle(ctx context.Context, awsevent jsontext.Value) iter.Seq2[model.Log, error]
 }
 
 type baseHandler struct {
-	cfg      *Config
-	base     model.Log
-	scrubber *scrubber.Scrubber
+	log      model.Log
 	filterer *filterer.Filterer
-}
-
-func newBase(cfg *Config, scrub *scrubber.Scrubber, filter *filterer.Filterer) baseHandler {
-	return baseHandler{cfg: cfg, base: cfg.Base, scrubber: scrub, filterer: filter}
-}
-
-func (h *baseHandler) emit(ctx context.Context, out chan<- jsontext.Value, entry model.Log) error {
-	item, err := json.Marshal(entry)
-	if err != nil {
-		return fmt.Errorf("marshal log entry: %w", err)
-	}
-
-	return concurrent.SafeSender(ctx, out, h.scrubber.Apply(item))
 }

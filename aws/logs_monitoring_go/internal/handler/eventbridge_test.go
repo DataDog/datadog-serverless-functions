@@ -7,85 +7,72 @@ package handler
 
 import (
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"regexp"
 	"testing"
 
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/filterer"
 	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/model"
-	"github.com/DataDog/datadog-serverless-functions/aws/logs_monitoring_go/internal/testutil"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestEventBridgeHandler_Handle(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
+	scheduledEvent := jsontext.Value(`{"version":"0","id":"abc","detail-type":"Scheduled Event","source":"aws.events","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":{}}`)
 
 	tests := map[string]struct {
 		event    jsontext.Value
-		cfg      *Config
+		log      model.Log
 		filterer *filterer.Filterer
 		want     []model.Log
 		wantErr  bool
 	}{
-		"scheduled event": {
-			event: jsontext.Value(`{"version":"0","id":"abc","detail-type":"Scheduled Event","source":"aws.events","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":{}}`),
-			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
-			want: []model.Log{
-				{
-					Message:        `{"version":"0","id":"abc","detail-type":"Scheduled Event","source":"aws.events","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":{}}`,
-					Source:         "events",
-					SourceCategory: "aws",
-					Service:        "events",
-					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
-				},
-			},
+		"no base source source and service default from source": {
+			event: scheduledEvent,
+			want:  []model.Log{{Message: string(scheduledEvent), Source: "events", Service: "events"}},
 		},
 		"ec2 event": {
 			event: jsontext.Value(`{"version":"0","id":"abc","detail-type":"EC2 Instance State-change Notification","source":"aws.ec2","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":{"instance-id":"i-123","state":"running"}}`),
-			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
-			want: []model.Log{
-				{
-					Message:        `{"version":"0","id":"abc","detail-type":"EC2 Instance State-change Notification","source":"aws.ec2","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":{"instance-id":"i-123","state":"running"}}`,
-					Source:         "ec2",
-					SourceCategory: "aws",
-					Service:        "ec2",
-					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
-				},
-			},
+			want: []model.Log{{
+				Message: `{"version":"0","id":"abc","detail-type":"EC2 Instance State-change Notification","source":"aws.ec2","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":{"instance-id":"i-123","state":"running"}}`,
+				Source:  "ec2", Service: "ec2",
+			}},
 		},
-		"custom source override": {
-			event: jsontext.Value(`{"version":"0","id":"abc","detail-type":"Scheduled Event","source":"aws.events","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":{}}`),
-			cfg:   &Config{Base: testutil.NewBase("", "custom-source", nil)},
-			want: []model.Log{
-				{
-					Message:        `{"version":"0","id":"abc","detail-type":"Scheduled Event","source":"aws.events","account":"123456789012","time":"1970-01-01T00:00:00Z","region":"us-east-1","resources":[],"detail":{}}`,
-					Source:         "custom-source",
-					SourceCategory: "aws",
-					Service:        "custom-source",
-					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
-				},
-			},
+		"base source set source and service are preserved": {
+			event: scheduledEvent,
+			log:   model.Log{Source: "custom-source", Service: "custom-service"},
+			want:  []model.Log{{Message: string(scheduledEvent), Source: "custom-source", Service: "custom-service"}},
 		},
-		"invalid JSON": {
-			event:   jsontext.Value(`not json`),
-			cfg:     &Config{Base: testutil.NewBase("", "", nil)},
-			wantErr: true,
+		"base source set without service defaults service to custom source": {
+			event: scheduledEvent,
+			log:   model.Log{Source: "custom-source"},
+			want:  []model.Log{{Message: string(scheduledEvent), Source: "custom-source", Service: "custom-source"}},
+		},
+		"excluded message yields no entries": {
+			event:    scheduledEvent,
+			filterer: filterer.New(nil, regexp.MustCompile(".*")),
 		},
 		"securityhub no findings falls back": {
 			event: jsontext.Value(`{"source":"aws.securityhub","detail":{}}`),
-			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
-			want: []model.Log{
-				{
-					Message:        `{"source":"aws.securityhub","detail":{}}`,
-					Source:         sourceSecurityHub,
-					SourceCategory: "aws",
-					Service:        string(sourceSecurityHub),
-					Origin:         model.Origin{LambdaOrigin: testutil.LambdaOrigin()},
-				},
-			},
+			want: []model.Log{{
+				Message: `{"source":"aws.securityhub","detail":{}}`,
+				Source:  sourceSecurityHub, Service: string(sourceSecurityHub),
+			}},
+		},
+		"securityhub with findings": {
+			event: jsontext.Value(`{"source":"aws.securityhub","detail":{"findings":[{"id":"f1","Resources":[]}]}}`),
+			want: []model.Log{{
+				Message: `{"detail":{"finding":{"id":"f1","resources":{}}},"source":"aws.securityhub"}`,
+				Source:  sourceSecurityHub, Service: string(sourceSecurityHub),
+			}},
+		},
+		"invalid JSON": {
+			event:   jsontext.Value(`not json`),
+			wantErr: true,
+		},
+		"source not found": {
+			event:   jsontext.Value(`{"detail":{}}`),
+			wantErr: true,
 		},
 	}
 
@@ -93,45 +80,106 @@ func TestEventBridgeHandler_Handle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := &eventBridgeHandler{baseHandler: newBase(tc.cfg, nil, tc.filterer)}
-			out := make(chan jsontext.Value, len(tc.want))
+			handler := &eventBridgeHandler{baseHandler: baseHandler{log: tc.log, filterer: tc.filterer}}
 
-			err := handler.Handle(ctx, tc.event, out)
-			close(out)
-
-			if tc.wantErr {
-				require.Error(t, err)
-				return
+			var got []model.Log
+			var gotErr error
+			for entry, err := range handler.Handle(t.Context(), tc.event) {
+				if err != nil {
+					gotErr = err
+					break
+				}
+				got = append(got, entry)
 			}
 
-			require.NoError(t, err)
-
-			got := testutil.Drain(t, out)
-
-			testutil.AssertJSONEntries(t, tc.want, got)
+			if tc.wantErr {
+				require.Error(t, gotErr)
+				return
+			}
+			require.NoError(t, gotErr)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }
 
-func TestEventBridgeHandler_SecurityHub(t *testing.T) {
+func TestEventBridgeSource(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
+	tests := map[string]struct {
+		event   jsontext.Value
+		want    model.Source
+		wantErr bool
+	}{
+		"dotted source extracts second segment": {
+			event: jsontext.Value(`{"source":"aws.events"}`),
+			want:  "events",
+		},
+		"ec2 source": {
+			event: jsontext.Value(`{"source":"aws.ec2"}`),
+			want:  "ec2",
+		},
+		"undotted source falls back to cloudwatch": {
+			event: jsontext.Value(`{"source":"custom"}`),
+			want:  sourceCloudWatch,
+		},
+		"missing source errors": {
+			event:   jsontext.Value(`{"detail":{}}`),
+			wantErr: true,
+		},
+		"invalid JSON errors": {
+			event:   jsontext.Value(`not json`),
+			wantErr: true,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := eventBridgeSource(tc.event)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestEventBridgeHandler_eventBridge(t *testing.T) {
+	t.Parallel()
+
+	event := jsontext.Value(`{"source":"aws.events","detail":{}}`)
+
+	handler := &eventBridgeHandler{}
+
+	var got []string
+	for message, err := range handler.eventBridge(event) {
+		require.NoError(t, err)
+		got = append(got, message)
+	}
+
+	require.Equal(t, []string{string(event)}, got)
+}
+
+func TestEventBridgeHandler_securityHub(t *testing.T) {
+	t.Parallel()
 
 	tests := map[string]struct {
-		event    jsontext.Value
-		cfg      *Config
-		filterer *filterer.Filterer
-		want     []string
+		event jsontext.Value
+		want  []string
 	}{
+		"no findings falls back to the raw event": {
+			event: jsontext.Value(`{"source":"aws.securityhub","detail":{}}`),
+			want:  []string{`{"source":"aws.securityhub","detail":{}}`},
+		},
 		"one finding": {
 			event: jsontext.Value(`{"source":"aws.securityhub","detail-type":"Security Hub Findings - Imported","detail":{"findings":[{"myattribute":"somevalue","Resources":[{"Region":"us-east-1","Type":"AwsEc2SecurityGroup"}]}]}}`),
-			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
 			want:  []string{`{"source":"aws.securityhub","detail-type":"Security Hub Findings - Imported","detail":{"finding":{"myattribute":"somevalue","resources":{"AwsEc2SecurityGroup":{"Region":"us-east-1"}}}}}`},
 		},
 		"multiple findings": {
 			event: jsontext.Value(`{"source":"aws.securityhub","detail":{"findings":[{"id":"f1","Resources":[{"Type":"AwsEc2SecurityGroup","Region":"us-east-1"}]},{"id":"f2","Resources":[{"Type":"AwsIamRole","Region":"us-west-2"}]}]}}`),
-			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
 			want: []string{
 				`{"source":"aws.securityhub","detail":{"finding":{"id":"f1","resources":{"AwsEc2SecurityGroup":{"Region":"us-east-1"}}}}}`,
 				`{"source":"aws.securityhub","detail":{"finding":{"id":"f2","resources":{"AwsIamRole":{"Region":"us-west-2"}}}}}`,
@@ -139,36 +187,25 @@ func TestEventBridgeHandler_SecurityHub(t *testing.T) {
 		},
 		"v2 findings imported": {
 			event: jsontext.Value(`{"source":"aws.securityhub","detail-type":"Findings Imported V2","detail":{"findings":[{"metadata":{"uid":"f1"},"resources":[{"cloud_partition":"aws","provider":"AWS","region":"us-east-1","type":"AWS::EC2::SecurityGroup","uid":"sg-clouds-8699","vpc_uid":"vpc-clouds-8699"}]}]}}`),
-			cfg:   &Config{Base: testutil.NewBase("", "", nil)},
 			want:  []string{`{"source":"aws.securityhub","detail-type":"Findings Imported V2","detail":{"finding":{"metadata":{"uid":"f1"},"resources":[{"cloud_partition":"aws","provider":"AWS","region":"us-east-1","type":"AWS::EC2::SecurityGroup","uid":"sg-clouds-8699","vpc_uid":"vpc-clouds-8699"}]}}}`},
 		},
-		"with filtering": {
-			event:    jsontext.Value(`{"source":"aws.securityhub","detail":{"findings":[{"id":"keep","Resources":[]},{"id":"drop","Resources":[]}]}}`),
-			cfg:      &Config{Base: testutil.NewBase("", "", nil)},
-			filterer: filterer.New(nil, regexp.MustCompile(`"id":"drop"`)),
-			want:     []string{`{"source":"aws.securityhub","detail":{"finding":{"id":"keep","resources":{}}}}`},
-		},
 	}
+
+	handler := &eventBridgeHandler{}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			handler := &eventBridgeHandler{baseHandler: newBase(tc.cfg, nil, tc.filterer)}
-			out := make(chan jsontext.Value, len(tc.want))
-
-			err := handler.Handle(ctx, tc.event, out)
-			close(out)
-
-			require.NoError(t, err)
-
-			got := testutil.Drain(t, out)
+			var got []string
+			for message, err := range handler.securityHub(tc.event) {
+				require.NoError(t, err)
+				got = append(got, message)
+			}
 
 			require.Len(t, got, len(tc.want))
 			for i := range tc.want {
-				var entry model.Log
-				require.NoError(t, json.Unmarshal(got[i], &entry))
-				assert.JSONEq(t, tc.want[i], entry.Message)
+				require.JSONEq(t, tc.want[i], got[i])
 			}
 		})
 	}
