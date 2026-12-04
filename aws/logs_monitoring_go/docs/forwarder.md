@@ -170,6 +170,13 @@ After the Forwarder is deployed, [set up triggers][2].
 After the Forwarder is deployed, [set up triggers][2].
 
 <!-- xxz tab xxx -->
+<!-- xxx tab "CLI" xxx -->
+
+<!-- TODO: Add the v6 CLI installation steps. -->
+
+After the Forwarder is deployed, [set up triggers][2].
+
+<!-- xxz tab xxx -->
 <!-- xxz tabs xxx -->
 
 <!-- partial {{% collapse-content title="Forwarder v5" level="h3" expanded=false id="v5-installation" %}} partial -->
@@ -201,6 +208,11 @@ README "Installation" section.
 <!-- xxx tab "Manual" xxx -->
 
 <!-- TODO: v5 manual steps. -->
+
+<!-- xxz tab xxx -->
+<!-- xxx tab "CLI" xxx -->
+
+<!-- TODO: v5 CLI steps. -->
 
 <!-- xxz tab xxx -->
 <!-- xxz tabs xxx -->
