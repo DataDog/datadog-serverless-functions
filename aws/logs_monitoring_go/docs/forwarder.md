@@ -17,7 +17,7 @@ Formatting rules (keep these when filling in content):
 4. Set the collapsed section's level one below its containing heading (h3 inside an h2 section).
 5. Give tabs inside a v5 section the same titles as the v6 tabs. Tab groups with matching titles
    stay in sync across the page, so the reader's install-method choice carries over.
-6. Don't nest tabs. For console and CLI steps inside a tab, use headings.
+6. Don't nest tabs. Put AWS CLI steps in the AWS CLI tab, not under headings in other tabs.
 7. In annotation comments, never write the literal tab or partial comment markers, and never write
    shortcode syntax. The build converts those markers even inside comments, and Hugo runs
    shortcodes inside comments.
@@ -115,8 +115,6 @@ keep working. The tab titles here must match the tab titles in the v5 section be
 <!-- xxx tabs xxx -->
 <!-- xxx tab "CloudFormation" xxx -->
 
-#### Use the AWS console
-
 <!--
 TODO: Launch Stack buttons for the commercial and GovCloud v6 templates. Wrap the
 GovCloud button in a site-region shortcode (gov, gov2) inside partial comments, as the v5 README
@@ -132,8 +130,6 @@ does. Confirm the v6 template URLs. The publish script suggests aws/forwarder/v6
 
 <!-- xxz tab xxx -->
 <!-- xxx tab "CloudFormation StackSets" xxx -->
-
-#### Use the AWS console
 
 <!-- TODO: Is there a v6 StackSets template? Add the StackSets steps for v6. -->
 
