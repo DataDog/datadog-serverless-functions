@@ -263,6 +263,11 @@ place keep the same Lambda function and its triggers?
 <!-- TODO: Manual migration steps. -->
 
 <!-- xxz tab xxx -->
+<!-- xxx tab "AWS CLI" xxx -->
+
+<!-- TODO: AWS CLI migration steps. -->
+
+<!-- xxz tab xxx -->
 <!-- xxz tabs xxx -->
 
 After you migrate:
