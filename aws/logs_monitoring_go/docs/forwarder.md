@@ -130,20 +130,12 @@ does. Confirm the v6 template URLs. The publish script suggests aws/forwarder/v6
 
 <!-- TODO: Confirm the steps above for v6. -->
 
-#### Use the AWS CLI
-
-<!-- TODO: Add an `aws cloudformation create-stack` example with the v6 template URL. -->
-
 <!-- xxz tab xxx -->
 <!-- xxx tab "CloudFormation StackSets" xxx -->
 
 #### Use the AWS console
 
 <!-- TODO: Is there a v6 StackSets template? Add the StackSets steps for v6. -->
-
-#### Use the AWS CLI
-
-<!-- TODO: Add `aws cloudformation create-stack-set` and `create-stack-instances` examples. -->
 
 <!-- xxz tab xxx -->
 <!-- xxx tab "Terraform" xxx -->
@@ -170,9 +162,13 @@ After the Forwarder is deployed, [set up triggers][2].
 After the Forwarder is deployed, [set up triggers][2].
 
 <!-- xxz tab xxx -->
-<!-- xxx tab "CLI" xxx -->
+<!-- xxx tab "AWS CLI" xxx -->
 
-<!-- TODO: Add the v6 CLI installation steps. -->
+<!--
+TODO: Add the v6 AWS CLI installation steps, including an `aws cloudformation create-stack`
+example with the v6 template URL, and `aws cloudformation create-stack-set` and
+`create-stack-instances` examples for multi-account installs.
+-->
 
 After the Forwarder is deployed, [set up triggers][2].
 
@@ -210,9 +206,9 @@ README "Installation" section.
 <!-- TODO: v5 manual steps. -->
 
 <!-- xxz tab xxx -->
-<!-- xxx tab "CLI" xxx -->
+<!-- xxx tab "AWS CLI" xxx -->
 
-<!-- TODO: v5 CLI steps. -->
+<!-- TODO: v5 AWS CLI steps. -->
 
 <!-- xxz tab xxx -->
 <!-- xxz tabs xxx -->
