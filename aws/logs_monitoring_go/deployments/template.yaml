@@ -201,7 +201,7 @@ Parameters:
     Description: (Optional) The name of the S3 bucket to store access logs. Leave empty if access logging is not needed.
   DdStoreFailedEvents:
     Type: String
-    Default: false
+    Default: true
     AllowedValues:
       - true
       - false
@@ -744,8 +744,6 @@ Resources:
   ForwarderBucket:
     Type: AWS::S3::Bucket
     Condition: CreateS3Bucket
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
     Properties:
       BucketName: !If
         - SetDdForwarderBucketName
