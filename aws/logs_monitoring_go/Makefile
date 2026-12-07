@@ -8,12 +8,11 @@ GO_BUILD_FLAGS ?= -tags lambda.norpc -ldflags="-s -X main.Version=$(VERSION)" -i
 
 .PHONY: build
 build:
-	GOOS=$(GOOS) GOARCH=$(GOARCH) go build $(GO_BUILD_FLAGS) -o $(BINARY_NAME) ./cmd/forwarder/
-
-GOFIPS140 := v1.26.0
-GOTOOLCHAIN := go1.27.5 # v1.27.5 has CMVP Certificate #5581 (see https://go.dev/doc/security/fips140#go-cryptographic-module-v1260)
+	GOOS=$(GOOS) GOARCH=$(GOARCH) GOFIPS140=off go build $(GO_BUILD_FLAGS) -o $(BINARY_NAME) ./cmd/forwarder/
 
 .PHONY: build-fips
+build-fips: GOFIPS140 := v1.26.0
+build-fips: GOTOOLCHAIN := go1.27.5 # v1.27.5 has CMVP Certificate #5581 (see https://go.dev/doc/security/fips140#go-cryptographic-module-v1260)
 build-fips:
 	GOOS=$(GOOS) GOARCH=$(GOARCH) GOFIPS140=$(GOFIPS140) GOTOOLCHAIN=$(GOTOOLCHAIN) go build $(GO_BUILD_FLAGS) -o $(BINARY_NAME) ./cmd/forwarder/
 
