@@ -185,10 +185,33 @@ func (con *traceEdgeConnection) sendPayloadToTraceEdge(ctx context.Context, apiK
 	return nil
 }
 
+// policyCipherSuites are the TLS 1.2 cipher suites allowed by the Datadog TLS
+// policy (https://docs.datadoghq.com/data_security/guide/tls_ciphers_deprecation/):
+// ECDHE key exchange with AES-GCM or ChaCha20-Poly1305 only. No CBC, static
+// RSA or 3DES suites are offered. TLS 1.3 suites aren't configurable in Go and
+// are already AEAD-only.
+var policyCipherSuites = []uint16{
+	tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,
+	tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305,
+}
+
+// newTLSConfig returns the TLS client configuration used to reach the trace intake.
+func newTLSConfig(InsecureSkipVerify bool) *tls.Config {
+	return &tls.Config{
+		InsecureSkipVerify: InsecureSkipVerify,
+		MinVersion:         tls.VersionTLS12,
+		CipherSuites:       policyCipherSuites,
+	}
+}
+
 // NewClient returns a http.Client configured with the Agent options.
 func NewClient(InsecureSkipVerify bool) *http.Client {
 	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: InsecureSkipVerify},
+		TLSClientConfig: newTLSConfig(InsecureSkipVerify),
 		Proxy:           http.ProxyFromEnvironment,
 	}
 
