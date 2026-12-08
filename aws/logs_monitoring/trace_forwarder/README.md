@@ -43,9 +43,8 @@ conn.send("""
 
 ## Requirements
 
--   dep
--   go 1.12 or higher
--   docker
+-   docker (the release build uses Go 1.27 and dep v0.5.4 inside the image, see `Dockerfile`)
+-   for a native build: dep and Go, in GOPATH mode (`GO111MODULE=off`). The locked `golang.org/x/sys` doesn't compile for macOS on current Go, so use the docker build there.
 
 ## Building Go Binary
 
