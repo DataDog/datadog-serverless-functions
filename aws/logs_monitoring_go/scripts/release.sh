@@ -323,8 +323,8 @@ assert_version_embedded() {
 if [[ ${SKIP_BUILD} -eq 0 ]]; then
     log_info "Building ${ZIP_PATH} and ${FIPS_ZIP_PATH}..."
     run_traced make clean
-    run_traced make package VERSION="${VERSION}" GOFIPS140=off
-    run_traced make package VERSION="${VERSION}" GOFIPS140=latest
+    run_traced make package VERSION="${VERSION}"
+    run_traced make package-fips VERSION="${VERSION}"
 else
     log_warning "Skipping build (--skip-build), verifying the zips already on disk"
 fi

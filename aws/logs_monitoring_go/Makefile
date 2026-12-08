@@ -4,12 +4,17 @@ VERSION := $(shell perl -ne 'print $$1 if /var\s+Version\s*=\s*"([^"]+)"/' $(VER
 
 GOOS := linux
 GOARCH := arm64
-GOFIPS140 ?= off
 GO_BUILD_FLAGS ?= -tags lambda.norpc -ldflags="-s -X main.Version=$(VERSION)" -installsuffix nocgo
 
 .PHONY: build
 build:
-	GOOS=$(GOOS) GOARCH=$(GOARCH) GOFIPS140=$(GOFIPS140) go build $(GO_BUILD_FLAGS) -o $(BINARY_NAME) ./cmd/forwarder/
+	GOOS=$(GOOS) GOARCH=$(GOARCH) GOFIPS140=off go build $(GO_BUILD_FLAGS) -o $(BINARY_NAME) ./cmd/forwarder/
+
+.PHONY: build-fips
+build-fips: GOFIPS140 := v1.26.0
+build-fips: GOTOOLCHAIN := go1.27.5 # v1.27.5 has CMVP Certificate #5581 (see https://go.dev/doc/security/fips140#go-cryptographic-module-v1260)
+build-fips:
+	GOOS=$(GOOS) GOARCH=$(GOARCH) GOFIPS140=$(GOFIPS140) GOTOOLCHAIN=$(GOTOOLCHAIN) go build $(GO_BUILD_FLAGS) -o $(BINARY_NAME) ./cmd/forwarder/
 
 GO_TEST_FLAGS ?= -shuffle=on -race
 
@@ -18,14 +23,19 @@ test:
 	go test $(GO_TEST_FLAGS) ./...
 
 ZIP_PREFIX := aws-dd-forwarder
-FIPS_SUFFIX := $(if $(filter-out off,$(GOFIPS140)),-fips,)
-ZIP_NAME := $(ZIP_PREFIX)-$(VERSION)$(FIPS_SUFFIX).zip
+ZIP_NAME := $(ZIP_PREFIX)-$(VERSION).zip
+ZIP_NAME_FIPS := $(ZIP_PREFIX)-$(VERSION)-fips.zip
 LICENSE_FILES := LICENSE NOTICE LICENSE-3rdparty.csv LICENSES
 
 .PHONY: package
 package: build
 	rm -f $(ZIP_NAME)
 	zip -r $(ZIP_NAME) $(BINARY_NAME) $(LICENSE_FILES)
+
+.PHONY: package-fips
+package-fips: build-fips
+	rm -f $(ZIP_NAME_FIPS)
+	zip -r $(ZIP_NAME_FIPS) $(BINARY_NAME) $(LICENSE_FILES)
 
 .PHONY: clean
 clean:
