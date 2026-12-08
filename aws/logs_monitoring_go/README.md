@@ -10,7 +10,7 @@ The [documentation](https://docs.datadoghq.com/logs/guide/forwarder/) contains i
 ## Contributing
 
 <!-- TODO: Write the CONTRIBUTING.md file -->
-See [CONTRIBUTING](CONTRIBUTING.md) for details on the contribution workflow.
+To contribute, please read the [contribution guidelines](CONTRIBUTING.md). You may also [report an issue](https://github.com/DataDog/datadog-serverless-functions/issues).
 
 ## License
 
