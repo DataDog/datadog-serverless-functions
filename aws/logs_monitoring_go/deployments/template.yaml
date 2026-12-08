@@ -208,7 +208,7 @@ Parameters:
     Description: Set to true to enable S3 failed-event retry storage. When enabled and neither DdForwarderExistingBucketName nor DdSqsQueueUrl is provided, a dedicated S3 bucket is created.
   DdScheduleRetryFailedEvents:
     Type: String
-    Default: false
+    Default: true
     AllowedValues:
       - true
       - false
