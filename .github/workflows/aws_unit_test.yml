@@ -20,7 +20,7 @@ jobs:
           DD_ADDITIONAL_TARGET_LAMBDAS: "ironmaiden,megadeth"
           DD_STORE_FAILED_EVENTS: "true"
         run: |
-          pip install boto3 mock approvaltests
+          pip install boto3 mock approvaltests datadog==0.52.0
           python -m unittest discover ./aws/logs_monitoring/
           python -m unittest discover ./aws/rds_enhanced_monitoring/
           python -m unittest discover ./aws/vpc_flow_log_monitoring/

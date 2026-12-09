@@ -1,12 +1,17 @@
 # Unless explicitly stated otherwise all files in this repository are licensed
 # under the Apache License Version 2.0.
 # This product includes software developed at Datadog (https://www.datadoghq.com/).
-# Copyright 2021 Datadog, Inc.
+# Copyright 2026 Datadog, Inc.
 
+import logging
+import os
 import ssl
 
 import requests
 from urllib3.util.ssl_ import create_urllib3_context
+
+logger = logging.getLogger()
+logger.setLevel(logging.getLevelName(os.environ.get("DD_LOG_LEVEL", "INFO").upper()))
 
 # Datadog's TLS policy: TLS 1.2 or later and, for TLS 1.2, only ECDHE key
 # exchange with an AEAD cipher (AES-GCM or ChaCha20-Poly1305). TLS 1.3 suites
@@ -62,14 +67,30 @@ def use_dd_tls_for_datadog_api(api):
     The client keeps one requests.Session per process and creates it on the
     first call; this installs the session up front, configured as the client
     would configure it, plus the TLS adapter.
-    """
-    http_client = api.http_client
-    RequestClient = http_client.RequestClient
 
-    with RequestClient._session_lock:
-        if RequestClient._session is None:
-            session = requests.Session()
-            session.headers.update({"User-Agent": http_client._get_user_agent_header()})
-            RequestClient._session = session
-        mount_dd_tls_adapter(RequestClient._session, max_retries=api._max_retries)
-    return RequestClient._session
+    This relies on private names of the `datadog` package. If they have
+    changed, it logs a warning and leaves the client as it is, so it keeps
+    Python's default TLS settings, instead of stopping the forwarder. Returns
+    the session, or None when it could not be configured.
+    """
+    try:
+        http_client = api.http_client
+        request_client = http_client.RequestClient
+        session_lock = request_client._session_lock
+        get_user_agent_header = http_client._get_user_agent_header
+        max_retries = api._max_retries
+        with session_lock:
+            session = request_client._session
+            if session is None:
+                session = requests.Session()
+                session.headers.update({"User-Agent": get_user_agent_header()})
+            mount_dd_tls_adapter(session, max_retries=max_retries)
+            request_client._session = session
+        return session
+    except Exception as e:
+        logger.warning(
+            "Could not apply the Datadog TLS policy to the datadog API client, "
+            "which keeps Python's default TLS settings: %r",
+            e,
+        )
+        return None
