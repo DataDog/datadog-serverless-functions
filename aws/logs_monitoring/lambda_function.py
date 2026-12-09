@@ -30,6 +30,7 @@ from steps.enrichment import enrich
 from steps.parsing import parse
 from steps.splitting import split
 from steps.transformation import transform
+from tls_policy import use_dd_tls_for_datadog_api
 
 logger = logging.getLogger()
 logger.setLevel(logging.getLevelName(os.environ.get("DD_LOG_LEVEL", "INFO").upper()))
@@ -45,6 +46,7 @@ if not is_api_key_valid() and not DD_STORE_FAILED_EVENTS:
 api._api_key = DD_API_KEY
 api._api_host = DD_API_URL
 api._cacert = not DD_SKIP_SSL_VALIDATION
+use_dd_tls_for_datadog_api(api)
 
 cache_layer = None
 forwarder = None

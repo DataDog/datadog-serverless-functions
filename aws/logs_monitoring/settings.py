@@ -13,6 +13,7 @@ import botocore.config
 import requests
 
 from delegated_auth import DelegatedApiKey, fetch_delegated_api_key
+from tls_policy import mount_dd_tls_adapter
 
 logger = logging.getLogger()
 logger.setLevel(logging.getLevelName(os.environ.get("DD_LOG_LEVEL", "INFO").upper()))
@@ -351,7 +352,7 @@ def is_api_key_valid():
             )
 
             s.mount("http://", requests.adapters.HTTPAdapter(max_retries=retries))
-            s.mount("https://", requests.adapters.HTTPAdapter(max_retries=retries))
+            mount_dd_tls_adapter(s, max_retries=retries)
 
             validation_res = s.get(
                 "{}/api/v1/validate?api_key={}".format(DD_API_URL, DD_API_KEY),

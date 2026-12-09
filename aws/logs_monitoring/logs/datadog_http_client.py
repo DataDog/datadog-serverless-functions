@@ -7,6 +7,7 @@
 import logging
 import os
 
+from requests.adapters import DEFAULT_POOLSIZE
 from requests_futures.sessions import FuturesSession
 
 from logs.exceptions import RetriableException, ScrubbingException
@@ -19,6 +20,7 @@ from settings import (
     get_enrich_cloudwatch_tags,
     get_enrich_s3_tags,
 )
+from tls_policy import mount_dd_tls_adapter
 
 logger = logging.getLogger()
 logger.setLevel(logging.getLevelName(os.environ.get("DD_LOG_LEVEL", "INFO").upper()))
@@ -88,6 +90,11 @@ class DatadogHTTPClient(object):
 
     def _connect(self):
         self._session = FuturesSession(max_workers=DD_MAX_WORKERS)
+        # Size the pool like FuturesSession does, so worker threads are not throttled.
+        pool_size = max(DD_MAX_WORKERS, DEFAULT_POOLSIZE)
+        mount_dd_tls_adapter(
+            self._session, pool_connections=pool_size, pool_maxsize=pool_size
+        )
         self._session.headers.update(self._HEADERS)
 
     def _close(self):
