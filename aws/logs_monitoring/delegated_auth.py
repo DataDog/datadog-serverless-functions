@@ -14,6 +14,8 @@ import requests
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 
+from tls_policy import mount_dd_tls_adapter
+
 logger = logging.getLogger()
 logger.setLevel(logging.getLevelName(os.environ.get("DD_LOG_LEVEL", "INFO").upper()))
 
@@ -77,7 +79,7 @@ def fetch_delegated_api_key(api_url, org_uuid, region, verify=True, timeout=(3, 
             allowed_methods=None,
         )
         session.mount("http://", requests.adapters.HTTPAdapter(max_retries=retries))
-        session.mount("https://", requests.adapters.HTTPAdapter(max_retries=retries))
+        mount_dd_tls_adapter(session, max_retries=retries)
         response = session.post(
             f"{api_url}{INTAKE_KEY_PATH}",
             headers={

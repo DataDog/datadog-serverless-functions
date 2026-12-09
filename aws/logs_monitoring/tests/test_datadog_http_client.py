@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, call, patch
 
 sys.modules["requests"] = MagicMock()
 sys.modules["requests_futures.sessions"] = MagicMock()
+sys.modules["tls_policy"] = MagicMock()
 
 
 class TestDatadogHTTPClient(unittest.TestCase):
