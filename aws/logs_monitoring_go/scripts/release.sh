@@ -518,8 +518,10 @@ if [[ "${DRY_RUN}" == "true" ]]; then
     log_success "Dry run of ${VERSION} complete."
 else
     log_success "Release of ${VERSION} complete."
-    log_info "The GitHub release is a non-latest draft pre-release. Add release notes and publish it:"
-    log_info "\thttps://github.com/DataDog/datadog-serverless-functions/releases"
+    if [[ ${SKIP_GH_RELEASE} -eq 0 ]]; then
+        log_info "The GitHub release is a non-latest draft pre-release. Add release notes and publish it:"
+        log_info "\thttps://github.com/DataDog/datadog-serverless-functions/releases"
+    fi
 fi
 
 if [[ ${SKIP_BUILD} -eq 0 ]]; then
