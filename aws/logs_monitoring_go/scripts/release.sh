@@ -9,7 +9,7 @@
 #
 # Usage: ./scripts/release.sh [--skip-build] [--skip-sign] [--skip-publish]
 #                              [--skip-template] [--skip-versions-json]
-#                              [--skip-gh-release] VERSION
+#                              [--skip-gh-release] [--skip-gov] VERSION
 #
 # Environment:
 #   DRY_RUN        defaults to "true"; set to "false" to actually sign/publish/release.
@@ -28,7 +28,10 @@ set -o nounset -o pipefail -o errexit
 # shellcheck source-path=SCRIPTDIR
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
-cd "$(dirname "$0")/.."
+
+if [[ ! -f go.mod || ! -f scripts/release.sh ]]; then
+    log_error "Run this from the Go module root (aws/logs_monitoring_go): ./scripts/release.sh VERSION"
+fi
 
 DRY_RUN="${DRY_RUN:-true}"
 
@@ -36,7 +39,7 @@ help() {
     cat <<'EOF'
 Usage: ./scripts/release.sh [--skip-build] [--skip-sign] [--skip-publish]
                              [--skip-template] [--skip-versions-json]
-                             [--skip-gh-release] VERSION
+                             [--skip-gh-release] [--skip-gov] VERSION
 
 Environment:
   DRY_RUN        defaults to "true"; set to "false" to actually sign/publish/release.
@@ -101,7 +104,7 @@ CF_GOV_BUCKET="datadog-cloudformation-template-us-gov"
 # Arguments
 # ---------------------------------------------------------------------------
 ORIGINAL_ARGS=("${@}")
-SKIP_BUILD=0 SKIP_SIGN=0 SKIP_PUBLISH=0 SKIP_TEMPLATE=0 SKIP_VERSIONS_JSON=0 SKIP_GH_RELEASE=0
+SKIP_BUILD=0 SKIP_SIGN=0 SKIP_PUBLISH=0 SKIP_TEMPLATE=0 SKIP_VERSIONS_JSON=0 SKIP_GH_RELEASE=0 SKIP_GOV=0
 POSITIONAL=()
 
 while test $# -gt 0; do
@@ -132,6 +135,10 @@ while test $# -gt 0; do
         ;;
     --skip-gh-release)
         SKIP_GH_RELEASE=1
+        shift
+        ;;
+    --skip-gov)
+        SKIP_GOV=1
         shift
         ;;
     *)
@@ -172,7 +179,7 @@ if [[ "${DRY_RUN}" != "true" && -z ${AWS_VAULT:-} ]]; then
     exec aws-vault exec "${COMMERCIAL_PROFILE}" -- "$0" "${ORIGINAL_ARGS[@]}"
 fi
 
-for cmd in aws aws-vault curl gh go jq make perl unzip uuidgen yq zip; do
+for cmd in aws aws-vault curl gh go jq make perl strings unzip uuidgen yq zip; do
     if ! command -v "${cmd}" >/dev/null 2>&1; then
         log_error "${cmd} not found, please install it before releasing"
     fi
@@ -236,6 +243,11 @@ assert_gh_auth() {
 }
 
 assert_version_increases() {
+    if [[ "${OVERWRITE:-}" == "true" && ${VERSION} == "${CURRENT_VERSION}" ]]; then
+        log_warning "Version ${VERSION} is already the current latest; proceeding because OVERWRITE=true"
+        return 0
+    fi
+
     local current_core="${CURRENT_VERSION%%-*}"
     local new_core="${VERSION%%-*}"
     local current_pre="${CURRENT_VERSION#"${current_core}"}"
@@ -261,6 +273,18 @@ assert_version_increases() {
     log_error "Version ${VERSION} must be greater than the current ${CURRENT_VERSION}"
 }
 
+run_gov() {
+    local description="$1"
+    shift
+
+    if [[ ${SKIP_GOV} -eq 1 ]]; then
+        log_warning "Skipping ${description} (--skip-gov)"
+        return 0
+    fi
+
+    dry_run "$@"
+}
+
 GIT_COMMIT="$(git rev-parse HEAD)"
 
 if [[ "${DRY_RUN}" != "true" ]]; then
@@ -283,7 +307,11 @@ if [[ "${DRY_RUN}" != "true" ]]; then
     log_info "\tVersion:    ${CURRENT_VERSION} -> ${VERSION}"
     log_info "\tCommit:     ${GIT_COMMIT}"
     log_info "\tCommercial: ${ZIP_PATH}, ${FIPS_ZIP_PATH} (regions: ${FIPS_COMMERCIAL_REGIONS})"
-    log_info "\tGovCloud:   ${FIPS_ZIP_PATH} (regions: ${GOV_REGIONS})"
+    if [[ ${SKIP_GOV} -eq 1 ]]; then
+        log_info "\tGovCloud:   skipped (--skip-gov)"
+    else
+        log_info "\tGovCloud:   ${FIPS_ZIP_PATH} (regions: ${GOV_REGIONS})"
+    fi
     log_info
 
     if ! user_confirm "Continue"; then
@@ -414,7 +442,7 @@ else
         dry_run ./scripts/publish_zip.sh
 
     BUCKET_PREFIX="${BUCKET_PREFIX}" BUNDLE_PATH="${FIPS_ZIP_PATH}" REGIONS="${GOV_REGIONS}" \
-        dry_run aws-vault exec "${GOV_PROFILE}" -- ./scripts/publish_zip.sh
+        run_gov "GovCloud zip publish" aws-vault exec "${GOV_PROFILE}" -- ./scripts/publish_zip.sh
 fi
 
 # ---------------------------------------------------------------------------
@@ -428,7 +456,7 @@ else
         dry_run ./scripts/publish_template.sh
 
     VERSION="${VERSION}" BUCKET="${CF_GOV_BUCKET}" KEY="${CF_KEY}" \
-        dry_run aws-vault exec "${GOV_PROFILE}" -- ./scripts/publish_template.sh
+        run_gov "GovCloud template publish" aws-vault exec "${GOV_PROFILE}" -- ./scripts/publish_template.sh
 fi
 
 # ---------------------------------------------------------------------------
@@ -490,8 +518,10 @@ if [[ "${DRY_RUN}" == "true" ]]; then
     log_success "Dry run of ${VERSION} complete."
 else
     log_success "Release of ${VERSION} complete."
-    log_info "The GitHub release is a non-latest draft pre-release. Add release notes and publish it:"
-    log_info "\thttps://github.com/DataDog/datadog-serverless-functions/releases"
+    if [[ ${SKIP_GH_RELEASE} -eq 0 ]]; then
+        log_info "The GitHub release is a non-latest draft pre-release. Add release notes and publish it:"
+        log_info "\thttps://github.com/DataDog/datadog-serverless-functions/releases"
+    fi
 fi
 
 if [[ ${SKIP_BUILD} -eq 0 ]]; then
