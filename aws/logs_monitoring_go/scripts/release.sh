@@ -29,7 +29,7 @@ set -o nounset -o pipefail -o errexit
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
 
-if [[ ! -f go.mod || ! -f scripts/release.sh ]]; then
+if [[ ! -f go.mod || ! scripts/release.sh -ef "$0" ]]; then
     log_error "Run this from the Go module root (aws/logs_monitoring_go): ./scripts/release.sh VERSION"
 fi
 
