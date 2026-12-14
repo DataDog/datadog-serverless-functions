@@ -109,6 +109,16 @@ class TestS3EventsHandler(unittest.TestCase):
             ],
         )
 
+    def test_get_structured_lines_cloudtrail_network_activity(self):
+        key = "123456779121_CloudTrail-NetworkActivity_eu-west-2_20180707T1735Z_abcdefghi0MCRL2O.json.gz"
+        lines = self.parse_lines(
+            '{"Records": [{"eventCategory": "NetworkActivity"}, {"eventCategory": "NetworkActivity"}]}',
+            key,
+            "cloudtrail",
+        )
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0]["eventCategory"], "NetworkActivity")
+
     def test_get_partition_from_region(self):
         self.assertEqual(self.s3_handler._get_partition_from_region("us-east-1"), "aws")
         self.assertEqual(
