@@ -5,8 +5,8 @@
 # This product includes software developed at Datadog (https://www.datadoghq.com/).
 # Copyright 2026 Datadog, Inc.
 
-if ((BASH_VERSINFO[0] < 4)); then
-    echo "bash 4+ required, found ${BASH_VERSION}" 1>&2
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4))); then
+    echo "bash 4.4+ required, found ${BASH_VERSION}" 1>&2
     exit 1
 fi
 
