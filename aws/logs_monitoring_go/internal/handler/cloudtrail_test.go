@@ -147,6 +147,10 @@ func TestCloudTrailRegex(t *testing.T) {
 			key:  "601427279990_CloudTrail-Insight_us-east-1_20210503T0000Z_insight.json.gz",
 			want: true,
 		},
+		"cloudtrail network activity": {
+			key:  "601427279990_CloudTrail-NetworkActivity_us-east-1_20210503T0000Z_abcdefghi0MCRL2O.json.gz",
+			want: true,
+		},
 		"gov region": {
 			key:  "601427279990_CloudTrail_us-gov-west-1_20210503T0000Z_abc.json.gz",
 			want: true,
