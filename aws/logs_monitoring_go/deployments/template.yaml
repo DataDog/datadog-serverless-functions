@@ -99,7 +99,7 @@ Parameters:
   DdUrl:
     Type: String
     Default: ""
-    Description: The endpoint URL to forward the logs to, useful for forwarding logs through a proxy
+    Description: The hostname to forward logs to, useful for forwarding logs through a proxy.
   DdApiUrl:
     Type: String
     Default: ""
