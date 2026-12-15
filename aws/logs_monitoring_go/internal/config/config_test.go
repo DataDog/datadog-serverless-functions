@@ -42,15 +42,33 @@ func TestLoad(t *testing.T) {
 				c.IntakeURL = "http://http-intake.logs.datadoghq.com:8080/api/v2/logs"
 			},
 		},
-		"proxy urls override site": {
+		"api url overrides site": {
 			env: map[string]string{
-				EnvSite:      "datadoghq.eu",
-				EnvIntakeURL: "https://proxy.internal/logs",
-				EnvAPIURL:    "https://proxy.internal/validate",
+				EnvSite:   "datadoghq.eu",
+				EnvAPIURL: "https://proxy.internal/validate",
 			},
 			want: func(c *Config) {
 				c.APIURL = "https://proxy.internal/validate"
-				c.IntakeURL = "https://proxy.internal/logs"
+				c.IntakeURL = "https://http-intake.logs.datadoghq.eu:443/api/v2/logs"
+			},
+		},
+		"intake proxy host with default port and protocol": {
+			env: map[string]string{
+				EnvIntakeURL: "proxy.internal",
+			},
+			want: func(c *Config) {
+				c.IntakeURL = "https://proxy.internal:443/api/v2/logs"
+			},
+		},
+		"intake proxy host with custom port and no ssl": {
+			env: map[string]string{
+				EnvIntakeURL: "proxy.internal",
+				EnvUseHTTP:   "true",
+				EnvPort:      "8080",
+			},
+			want: func(c *Config) {
+				c.APIURL = "http://api.datadoghq.com"
+				c.IntakeURL = "http://proxy.internal:8080/api/v2/logs"
 			},
 		},
 		"api key sources are passed through": {

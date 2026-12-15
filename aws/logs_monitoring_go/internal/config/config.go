@@ -93,7 +93,8 @@ func Load() (Config, error) {
 	if envOrDefaultBool(EnvUseHTTP, false) {
 		protocol = "http"
 	}
-	intakeURL := envOrDefault(EnvIntakeURL, protocol+"://http-intake.logs."+site+":"+port+"/api/v2/logs")
+	intakeHost := envOrDefault(EnvIntakeURL, "http-intake.logs."+site)
+	intakeURL := protocol + "://" + intakeHost + ":" + port + "/api/v2/logs"
 	apiURL := envOrDefault(EnvAPIURL, protocol+"://api."+site)
 
 	insecureSkipVerify := envOrDefaultBool(EnvSkipServerCertificate, false)
