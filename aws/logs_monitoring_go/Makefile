@@ -41,6 +41,18 @@ package-fips: build-fips
 clean:
 	rm -f $(BINARY_NAME) $(ZIP_PREFIX)-*.zip $(ZIP_PREFIX)-*.sha256
 
+REGION ?=
+FUNCTION_NAME ?=
+
+.PHONY: deploy
+deploy: package
+	@test -n "$(REGION)" || (echo "REGION is required" && exit 1)
+	@test -n "$(FUNCTION_NAME)" || (echo "FUNCTION_NAME is required" && exit 1)
+	aws lambda update-function-code \
+		--region $(REGION) \
+		--function-name $(FUNCTION_NAME) \
+		--zip-file fileb://$(ZIP_NAME)
+
 .PHONY: lint
 lint:
 	golangci-lint run ./...
