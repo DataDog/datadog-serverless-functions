@@ -16,9 +16,7 @@ All notable changes to this project will be documented in this file.
 - Regex matching now uses the [RE2 engine](https://github.com/google/re2/wiki/syntax).
 - The CloudFormation template now enables S3 failed-event retry storage by default.
 - Log scrubbing previously ran on full payload and now only runs on log messages, preserving the Datadog Agent behavior and preventing log payload corruption.
-- Failed-event storage uses a new S3 key format
-  `failed_events/{accountId}/{region}/{forwarderName}/{YYYY/MM/DD/HHMMSS}_{awsRequestID}_{uuid}.json` previously
-  `failed_events/{function_arn_sha}/{logs|metrics|traces}/{time}`.
+- Failed-event storage uses a new S3 key format `failed_events/{accountId}/{region}/{forwarderName}/{YYYY/MM/DD/HHMMSS}_{awsRequestID}_{uuid}.json` previously `failed_events/{function_arn_sha}/{logs|metrics|traces}/{time}`.
 - `DD_ADDITIONAL_TARGET_LAMBDAS` entries are now validated as Lambda function ARNs at startup.
 - `aws.dd_forwarder.logs_forwarded` is now computed on the Datadog backend instead of self-emitted by the Forwarder.
 - `DdScheduleRetryInterval` now uses minutes instead of hours.

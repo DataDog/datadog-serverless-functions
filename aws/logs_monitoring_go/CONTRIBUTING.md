@@ -27,7 +27,7 @@ Follow the guidelines below to make pull request:
     ```
 5. Update your **testing** Forwarder with the modified code and ensure you get what you expect:
     ```bash
-   FUNCTION_NAME=<forwarder_name> REGION=<forwarder_region> make deploy 
+    FUNCTION_NAME=<forwarder_name> REGION=<forwarder_region> make deploy
     ```
 6. Push to your fork and [submit a pull request][12].
 
