@@ -16,8 +16,9 @@ import (
 
 var (
 	// https://docs.aws.amazon.com/awscloudtrail/latest/userguide/get-and-view-cloudtrail-log-files.html
-	cloudTrailRegex   = regexp.MustCompile(`\d+_CloudTrail(|-Digest|-Insight|-NetworkActivity)_\w{2}(|-gov|-cn)-\w{4,9}-\d_(|.+)\d{8}T\d{4,6}Z(|.+)\.json\.gz$`)
-	ec2InstanceRegexp = regexp.MustCompile(`^arn:(?:aws|aws-cn|aws-us-gov|aws-iso|aws-iso-b):sts::.*?:assumed-role/(?P<role>.*?)/(?P<host>i-([0-9a-f]{8}|[0-9a-f]{17}))$`)
+	cloudTrailRegexp        = regexp.MustCompile(`\d+_CloudTrail(|-Digest|-Insight|-NetworkActivity)_\w{2}(|-gov|-cn)-\w{4,9}-\d_(|.+)\d{8}T\d{4,6}Z(|.+)\.json\.gz$`)
+	ec2InstanceRegexp       = regexp.MustCompile(`^arn:(?:aws|aws-cn|aws-us-gov|aws-iso|aws-iso-b):sts::.*?:assumed-role/(?P<role>.*?)/(?P<host>i-([0-9a-f]{8}|[0-9a-f]{17}))$`)
+	cloudTrailDigestPattern = "CloudTrail-Digest"
 )
 
 func CloudTrail(r io.Reader) iter.Seq2[string, error] {

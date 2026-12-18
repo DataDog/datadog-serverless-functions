@@ -92,6 +92,10 @@ func (h *s3Handler) process(ctx context.Context, bucket, key string) iter.Seq2[m
 		var messages iter.Seq2[string, error]
 		switch source {
 		case sourceCloudTrail:
+			if strings.Contains(key, cloudTrailDigestPattern) {
+				messages = scan(reader, nil)
+				break
+			}
 			messages = CloudTrail(reader)
 		case sourceWAF:
 			messages = WAF(reader)
@@ -138,7 +142,7 @@ func s3Source(key string) model.Source {
 	if strings.Contains(key, s3KeyVpcFlowLogs) {
 		return sourceVPC
 	}
-	if cloudTrailRegex.Match([]byte(key)) {
+	if cloudTrailRegexp.Match([]byte(key)) {
 		return sourceCloudTrail
 	}
 	return sourceS3

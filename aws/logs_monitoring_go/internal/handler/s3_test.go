@@ -23,9 +23,31 @@ import (
 )
 
 const (
-	testCloudTrailKey  = "601427279990_CloudTrail_us-east-1_20210503T0000Z_QrttGEk4ZcBTLwj5.json.gz"
-	testVpcFlowLogsKey = "AWSLogs/123456789012/vpcflowlogs/us-east-1/2024/01/01/log.log.gz"
-	testWAFKey         = "AWSLogs/123456779121/WAFLogs/us-east-1/webacl/aws-waf-logs-example.log.gz"
+	testCloudTrailKey       = "601427279990_CloudTrail_us-east-1_20210503T0000Z_QrttGEk4ZcBTLwj5.json.gz"
+	testCloudTrailDigestKey = "601427279990_CloudTrail-Digest_us-east-1_20210503T0000Z_digest.json.gz"
+	testVpcFlowLogsKey      = "AWSLogs/123456789012/vpcflowlogs/us-east-1/2024/01/01/log.log.gz"
+	testWAFKey              = "AWSLogs/123456779121/WAFLogs/us-east-1/webacl/aws-waf-logs-example.log.gz"
+
+	testCloudTrailDigestBody = `{` +
+		`"awsAccountId":"601427279990",` +
+		`"digestStartTime":"2021-05-03T00:00:00Z",` +
+		`"digestEndTime":"2021-05-03T01:00:00Z",` +
+		`"digestS3Bucket":"trail-bucket",` +
+		`"digestS3Object":"AWSLogs/601427279990/CloudTrail-Digest/us-east-1/2021/05/03/601427279990_CloudTrail-Digest_us-east-1_20210503T0000Z_digest.json.gz",` +
+		`"digestPublicKeyFingerprint":"1234567890abcdef",` +
+		`"digestSignatureAlgorithm":"SHA256withRSA",` +
+		`"newestEventTime":"2021-05-03T00:59:58Z",` +
+		`"oldestEventTime":"2021-05-03T00:00:02Z",` +
+		`"previousDigestSignature":"abcdef1234567890",` +
+		`"logFiles":[{` +
+		`"s3Bucket":"trail-bucket",` +
+		`"s3Object":"AWSLogs/601427279990/CloudTrail/us-east-1/2021/05/03/601427279990_CloudTrail_us-east-1_20210503T0000Z_QrttGEk4ZcBTLwj5.json.gz",` +
+		`"hashValue":"9bb6196fc6b84d6f075a56548feca262bd99ba3c2de41b618e5b6e22c1fc71f6",` +
+		`"hashAlgorithm":"SHA-256",` +
+		`"newestEventTime":"2021-05-03T00:52:27Z",` +
+		`"oldestEventTime":"2021-05-03T00:42:27Z"` +
+		`}]` +
+		`}`
 )
 
 func TestS3Handler_process(t *testing.T) {
@@ -164,6 +186,18 @@ func TestS3Handler_process(t *testing.T) {
 			want: []model.Log{wantS3Entry(
 				`{"eventName":"DescribeTable","userIdentity":{"arn":"arn:aws:iam::601427279990:user/admin"}}`,
 				sourceCloudTrail, "trail-bucket", testCloudTrailKey, "", nil,
+			)},
+		},
+		"cloudtrail digest file sent as-is": {
+			mockSetup: func(m *mocks.MockS3) {
+				data := testutil.MustGzip(t, []byte(testCloudTrailDigestBody))
+				m.EXPECT().GetObject(gomock.Any(), gomock.Any()).
+					Return(&s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(data))}, nil)
+			},
+			bucket: "trail-bucket", key: testCloudTrailDigestKey,
+			want: []model.Log{wantS3Entry(
+				testCloudTrailDigestBody,
+				sourceCloudTrail, "trail-bucket", testCloudTrailDigestKey, "", nil,
 			)},
 		},
 		"vpc flow logs skips header line": {
