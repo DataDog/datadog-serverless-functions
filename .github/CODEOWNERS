@@ -1,6 +1,8 @@
 # Azure Integrations
 azure/                          @DataDog/azure-integrations
+.github/workflows/azure_*.yml   @DataDog/azure-integrations
 # AWS Integrations
 aws/                            @DataDog/aws-integrations
+.github/workflows/aws_*.yml     @DataDog/aws-integrations
 # Documentation
 aws/logs_monitoring/README.md   @DataDog/documentation
