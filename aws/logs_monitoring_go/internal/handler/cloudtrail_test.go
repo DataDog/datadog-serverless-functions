@@ -128,7 +128,7 @@ func TestCloudtrailHost(t *testing.T) {
 	}
 }
 
-func TestCloudTrailRegex(t *testing.T) {
+func TestCloudTrailRegexp(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
@@ -176,7 +176,7 @@ func TestCloudTrailRegex(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, cloudTrailRegex.MatchString(tc.key))
+			assert.Equal(t, tc.want, cloudTrailRegexp.MatchString(tc.key))
 		})
 	}
 }
