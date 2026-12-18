@@ -10,7 +10,6 @@ package apm
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net/http"
 	"time"
@@ -35,7 +34,6 @@ type traceEdgeConnection struct {
 }
 
 const (
-	traceEdgeTimout        time.Duration = 5 * time.Second
 	traceEdgeRetryInterval time.Duration = 1 * time.Second
 )
 
@@ -183,16 +181,6 @@ func (con *traceEdgeConnection) sendPayloadToTraceEdge(ctx context.Context, apiK
 
 	// Everything went fine
 	return nil
-}
-
-// NewClient returns a http.Client configured with the Agent options.
-func NewClient(InsecureSkipVerify bool) *http.Client {
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: InsecureSkipVerify},
-		Proxy:           http.ProxyFromEnvironment,
-	}
-
-	return &http.Client{Timeout: traceEdgeTimout, Transport: transport}
 }
 
 // SetExtraHeaders appends a header map to HTTP headers.
