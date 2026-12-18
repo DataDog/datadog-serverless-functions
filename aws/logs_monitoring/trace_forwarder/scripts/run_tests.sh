@@ -13,3 +13,16 @@ cd $(dirname "$0")/..
 
 docker buildx build --platform linux/arm64 -t datadog-go-layer . --build-arg runtime=python:3.14
 docker run --rm datadog-go-layer go test -v ./...
+
+# Exercise this build's actual C-shared artifact and shipped Python binding in
+# the Lambda Python3.14 base image (AL2023). No AWS access or public networking.
+artifact_dir=$(mktemp -d)
+trap 'rm -rf "$artifact_dir"' EXIT
+docker run --rm --volume "$artifact_dir:/out" datadog-go-layer sh -c \
+    'mkdir -p /out/bin && cp bin/trace-intake.so /out/bin/ && cp connection.py /out/'
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+    -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,DNS:trace-acceptance.invalid' \
+    -keyout "$artifact_dir/key.pem" -out "$artifact_dir/cert.pem"
+docker run --rm --platform linux/arm64 --network none --entrypoint python3 \
+    --volume "$artifact_dir:/artifact:ro" --volume "$(pwd):/source:ro" \
+    public.ecr.aws/lambda/python:3.14 /source/scripts/test_runtime.py /artifact

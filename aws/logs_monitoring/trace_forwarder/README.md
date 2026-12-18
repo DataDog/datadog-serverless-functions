@@ -94,3 +94,15 @@ TLS 1.0/1.1/1.2, all old groups and SHA-1 handshake signatures, plus TLS 1.3.
 Separate subprocesses check the compiled default, explicit PQ opt-out and a real
 hybrid-only handshake with explicit opt-in. They do not contact public endpoints
 or capture customer traffic.
+
+The existing Trace forwarder CI job also copies its freshly built `trace-intake.so`
+and shipped `connection.py` into the Lambda Python 3.14 / AL2023 base image. With
+external networking disabled it loads the actual shared library, configures it,
+forwards a synthetic trace to a locally trusted TLS endpoint and verifies the
+error return for malformed input. The local server verifies TLS 1.3 and retained
+TLS 1.2 ECDHE-RSA AES-128-CBC, each directly and through an HTTP CONNECT proxy.
+This stage is fail-fast, unlike the separate non-gating AWS integration job.
+It requires a successful CI run to establish artifact/runtime acceptance; the
+test's presence or its Python-only `--self-test` does not establish that result.
+It does not cover deployed Lambda initialization, HTTPS inspection proxies or PQ
+middlebox compatibility, and does not change the PQ default or remove TLS options.
