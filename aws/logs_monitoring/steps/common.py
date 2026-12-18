@@ -23,7 +23,7 @@ from steps.enums import (
 )
 
 CLOUDTRAIL_REGEX = re.compile(
-    r"\d+_CloudTrail(|-Digest|-Insight)_\w{2}(|-gov|-cn)-\w{4,9}-\d_(|.+)\d{8}T\d{4,6}Z(|.+).json.gz$",
+    r"\d+_CloudTrail(|-Digest|-Insight|-NetworkActivity)_\w{2}(|-gov|-cn)-\w{4,9}-\d_(|.+)\d{8}T\d{4,6}Z(|.+).json.gz$",
     re.I,
 )
 
