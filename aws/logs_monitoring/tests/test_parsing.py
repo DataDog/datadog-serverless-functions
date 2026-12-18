@@ -61,6 +61,15 @@ class TestParseEventSource(unittest.TestCase):
             str(AwsEventSource.CLOUDTRAIL),
         )
 
+    def test_cloudtrail_network_activity_event(self):
+        self.assertEqual(
+            parse_event_source(
+                {"Records": ["logs-from-s3"]},
+                "cloud-trail/AWSLogs/o-exampleorgid/123456779121/CloudTrail-NetworkActivity/eu-west-2/2018/01/07/123456779121_CloudTrail-NetworkActivity_eu-west-2_20180707T1735Z_abcdefghi0MCRL2O.json.gz",
+            ),
+            str(AwsEventSource.CLOUDTRAIL),
+        )
+
     def test_cloudtrail_event_with_service_substrings(self):
         # Assert that source "cloudtrail" is parsed even though substrings "waf" and "sns" are present in the key
         self.assertEqual(
