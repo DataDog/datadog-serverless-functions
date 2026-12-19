@@ -1,37 +1,10 @@
 ---
 title: Datadog Forwarder
+aliases:
+    - /serverless/troubleshooting/installing_the_forwarder/
+    - /serverless/forwarder/
+    - /serverless/libraries_integrations/forwarder/
 ---
-
-<!--
-SKELETON: Datadog Forwarder docs page (v6 default, v5 available)
-
-How to read this file:
-- v6 content is the main page content, using regular headings and install-method tabs.
-- v5 content goes in one collapsed section titled "Forwarder v5", only in sections where v5 differs.
-- Comments that start with NOTE explain a structural choice. Comments that start with TODO mark
-  content to write, with the source to take it from. Delete both kinds before publishing.
-
-Formatting rules (keep these when filling in content):
-1. Tabs use the comment syntax that the docs build converts into tab shortcodes, so GitHub shows
-   plain headings instead of shortcode markup. See the existing install section for the pattern.
-2. Each collapsed section's opening and closing shortcode lines are wrapped in partial comments.
-   The docs build removes the comment markers, so the shortcode renders on the docs site and
-   stays hidden on GitHub. On GitHub, readers see v5 content inline after the v6 content.
-3. Write expanded=false without quotes. A quoted value renders the section open.
-4. Set the collapsed section's level one below its containing heading (h3 inside an h2 section).
-5. Give tabs inside a v5 section the same titles as the v6 tabs. Tab groups with matching titles
-   stay in sync across the page, so the reader's install-method choice carries over.
-6. Don't nest tabs. Put AWS CLI steps in the AWS CLI tab, not under headings in other tabs.
-7. In annotation comments, never write the literal tab or partial comment markers, and never write
-   shortcode syntax. The build converts those markers even inside comments, and Hugo runs
-   shortcodes inside comments.
-
-Anchors that other pages link to (keep these heading texts so the slugs match):
-- #upgrade-to-a-new-version  -> "### Upgrade to a new version" (Upgrade section)
-- #permissions               -> "### Permissions" (Prerequisites section)
-- #log-filtering-optional    -> "### Log filtering (optional)" (Configuration section, v6 table)
-- ?tab=cloudformation        -> first install tab must be titled exactly "CloudFormation"
--->
 
 <div class="alert alert-info">
 The Datadog Forwarder v6 is generally available. <a href="#migrate-from-v5-to-v6">Migrate from v5 to v6</a> to get its performance improvements and future updates.
@@ -101,11 +74,6 @@ To deploy the Forwarder, the IAM role or user you deploy with needs the followin
 ## Installation
 
 Before you install the Forwarder, confirm that you have the [required permissions](#permissions).
-
-<!--
-NOTE: The first tab must be titled exactly "CloudFormation" so existing ?tab=cloudformation links
-keep working. The tab titles here must match the tab titles in the v5 section below.
--->
 
 {{% collapse-content title="Forwarder v5" level="h3" expanded=false id="v5-installation" %}}
 If you want to deploy the Forwarder v5, set the template URL in the following steps to:
@@ -784,15 +752,3 @@ To increase the Forwarder's log verbosity, set `DD_LOG_LEVEL` to `DEBUG`. After 
 [18]: https://github.com/google/re2/wiki/syntax
 [19]: https://docs.datadoghq.com/integrations/amazon_web_services/#resource-collection
 [20]: https://regex101.com
-
-<!--
-NOTE: Front matter for the docs page goes in the pull config, not in this file:
-- title: Datadog Forwarder
-- aliases: carry over the aliases from the current README front matter
-  (/serverless/troubleshooting/installing_the_forwarder/, /serverless/forwarder/,
-  /serverless/libraries_integrations/forwarder/)
-- further_reading: links to the Lambda Extension, the send-aws-services-logs guide, and the
-  CHANGELOG
-- dependencies: the GitHub URL of this file
-Don't start this file with an H1. The docs build ignores it and uses the title from the pull config.
--->
