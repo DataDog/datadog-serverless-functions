@@ -421,12 +421,21 @@ Before you upgrade, open the Forwarder Lambda function in the AWS Console and no
      --query "ResourceTagMappingList[].{Function:ResourceARN, StackName:Tags[?Key=='aws:cloudformation:stack-name']|[0].Value}"
    ```
    If needed, replace `datadog-forwarder` with your stack name in the following steps.
-2. Create a change set:
+2. Capture the stack's current parameter values:
+   ```bash
+   aws cloudformation describe-stacks \
+     --stack-name datadog-forwarder \
+     --query "Stacks[0].Parameters[].{ParameterKey: ParameterKey, UsePreviousValue: \`true\`}" \
+     > current-parameters.json
+   ```
+   To change a parameter's value during the upgrade, replace its `UsePreviousValue: true` with `ParameterValue: <new-value>` in `current-parameters.json`.
+3. Create a change set:
    {{% site-region region="gov,gov2" %}}
    ```bash
    aws cloudformation create-change-set \
      --stack-name datadog-forwarder \
      --template-url https://datadog-cloudformation-template-us-gov.s3.us-gov-west-1.amazonaws.com/aws/forwarder/v6/latest.yaml \
+     --parameters file://current-parameters.json \
      --change-set-name upgrade-forwarder \
      --deployment-mode REVERT_DRIFT \
      --capabilities CAPABILITY_IAM
@@ -437,19 +446,19 @@ Before you upgrade, open the Forwarder Lambda function in the AWS Console and no
    aws cloudformation create-change-set \
      --stack-name datadog-forwarder \
      --template-url https://datadog-cloudformation-template.s3.amazonaws.com/aws/forwarder/v6/latest.yaml \
+     --parameters file://current-parameters.json \
      --change-set-name upgrade-forwarder \
      --deployment-mode REVERT_DRIFT \
      --capabilities CAPABILITY_IAM
    ```
    {{% /site-region %}}
-   Optionally, you can add `--parameters` to change parameter values.
-3. Review the change set:
+4. Review the change set:
    ```bash
    aws cloudformation describe-change-set \
      --stack-name datadog-forwarder \
      --change-set-name upgrade-forwarder
    ```
-4. Execute the change set:
+5. Execute the change set:
    ```bash
    aws cloudformation execute-change-set \
      --stack-name datadog-forwarder \
@@ -503,12 +512,21 @@ If your stack set uses service-managed permissions (deployed across multiple AWS
      --query "ResourceTagMappingList[].{Function:ResourceARN, StackSetName:Tags[?Key=='aws:cloudformation:stack-set-name']|[0].Value}"
    ```
    If needed, replace `datadog-forwarder` with your stack set name in the following steps.
-2. Update the stack set:
+2. Capture the stack set's current parameter values:
+   ```bash
+   aws cloudformation describe-stack-set \
+     --stack-set-name datadog-forwarder \
+     --query "StackSet.Parameters[].{ParameterKey: ParameterKey, UsePreviousValue: \`true\`}" \
+     > current-parameters.json
+   ```
+   To change a parameter's value during the upgrade, replace its `UsePreviousValue: true` with `ParameterValue: <new-value>` in `current-parameters.json`.
+3. Update the stack set:
    {{% site-region region="gov,gov2" %}}
    ```bash
    aws cloudformation update-stack-set \
      --stack-set-name datadog-forwarder \
      --template-url https://datadog-cloudformation-template-us-gov.s3.us-gov-west-1.amazonaws.com/aws/forwarder/v6/latest.yaml \
+     --parameters file://current-parameters.json \
      --capabilities CAPABILITY_IAM
    ```
    {{% /site-region %}}
@@ -517,11 +535,11 @@ If your stack set uses service-managed permissions (deployed across multiple AWS
    aws cloudformation update-stack-set \
      --stack-set-name datadog-forwarder \
      --template-url https://datadog-cloudformation-template.s3.us-east-1.amazonaws.com/aws/forwarder/v6/latest.yaml \
+     --parameters file://current-parameters.json \
      --capabilities CAPABILITY_IAM
    ```
    {{% /site-region %}}
-   Optionally, you can add `--parameters` to change parameter values.
-3. Wait for the operation to finish applying to every stack instance (replace `<operation-id>` with the `OperationId` value returned by the previous command):
+4. Wait for the operation to finish applying to every stack instance (replace `<operation-id>` with the `OperationId` value returned by the previous command):
    ```bash
    aws cloudformation describe-stack-set-operation \
      --stack-set-name datadog-forwarder \
