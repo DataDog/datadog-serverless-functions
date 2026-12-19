@@ -65,7 +65,25 @@ To deploy the Forwarder, the IAM role or user you deploy with needs the followin
       "logs:DescribeLogGroups",
       "logs:PutRetentionPolicy",
       "logs:TagResource",
-      "s3:GetObject"
+      "s3:GetObject",
+      "s3:CreateBucket",
+      "s3:DeleteBucket",
+      "s3:ListBucket",
+      "s3:PutBucketTagging",
+      "s3:PutEncryptionConfiguration",
+      "s3:PutBucketPublicAccessBlock",
+      "s3:PutLifecycleConfiguration",
+      "s3:PutBucketLogging",
+      "secretsmanager:CreateSecret",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:UpdateSecret",
+      "secretsmanager:DeleteSecret",
+      "secretsmanager:TagResource",
+      "secretsmanager:UntagResource",
+      "scheduler:CreateSchedule",
+      "scheduler:GetSchedule",
+      "scheduler:UpdateSchedule",
+      "scheduler:DeleteSchedule"
     ],
     "Resource": "*"
 }
