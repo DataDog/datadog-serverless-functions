@@ -571,9 +571,10 @@ If your stack set uses service-managed permissions (deployed across multiple AWS
 Terraform fetches the latest minor Forwarder version at <code>terraform apply</code> time.
 </div>
 
-1. In the Terraform configuration that uses the `datadog_forwarder` module, update the `version` argument to the [latest module version][3]. Datadog recommends pinning the major module version with `~>` to avoid unexpected breaking changes.
-2. Run `terraform plan` and review the plan, especially when you're upgrading to a new major module version.
-3. Run `terraform apply`.
+1. In the Terraform configuration that uses the `datadog_forwarder` module, update the `version` argument to the [latest module version][3]. Datadog recommends pinning the major module version with `~>` to avoid unexpected breaking changes. When migrating from v5 to v6, also set `use_v6 = true` in the module configuration.
+2. Run `terraform init -upgrade` to install the updated module.
+3. Run `terraform plan` and review the plan, especially when you're upgrading to a new major module version.
+4. Run `terraform apply`.
 
 [3]: https://registry.terraform.io/modules/DataDog/log-lambda-forwarder-datadog/aws/latest
 
