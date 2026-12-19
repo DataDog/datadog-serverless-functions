@@ -588,7 +588,7 @@ The Datadog Forwarder v6 is a complete rewrite from Python to Go, and it forward
 
 | Do you currently... | Then... |
 |---|---|
-| Rely on Lambda traces, custom metrics, or enhanced metrics (`aws.lambda.enhanced.*`) that the Forwarder produced? | Attach the [Datadog Lambda Extension][1] layer. See the [Advanced](#advanced) section. |
+| Rely on Lambda traces, custom metrics, or enhanced metrics (`aws.lambda.enhanced.*`) that the Forwarder produced? | Migrate each source Lambda function to the [Datadog Lambda Extension][1], following the [Forwarder-to-extension migration guide][21]. |
 | Have monitors based on `aws.dd_forwarder.*` metrics other than `aws.dd_forwarder.logs_forwarded`? | The Forwarder v6 doesn't emit metrics for legacy features, such as `aws.dd_forwarder.get_resources_api_calls`. Delete those monitors. |
 | Use the `DD_FETCH_*_TAGS` or `DD_ENRICH_*_TAGS` environment variables to pull CloudWatch log group, S3 bucket, or Lambda tags into your logs? | Enable [Resource Collection][19] in your AWS integration. In v6, Datadog adds these tags to your logs automatically. |
 | Supply the Datadog API key through the plaintext `DD_API_KEY` environment variable? | Use one of the methods in the [Authentication](#authentication) section instead. |
@@ -789,3 +789,4 @@ To increase the Forwarder's log verbosity, set `DD_LOG_LEVEL` to `DEBUG`. After 
 [18]: https://github.com/google/re2/wiki/syntax
 [19]: https://docs.datadoghq.com/integrations/amazon_web_services/#resource-collection
 [20]: https://regex101.com
+[21]: https://docs.datadoghq.com/serverless/configuration/#migrate-to-the-datadog-lambda-extension
