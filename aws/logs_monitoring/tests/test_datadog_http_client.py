@@ -152,7 +152,7 @@ class TestForwarderFailedLogs(unittest.TestCase):
                 forwarder.storage.store_data.assert_called_once_with(
                     RetryPrefix.LOGS, ['"hello"']
                 )
-                mock_send_metric.assert_any_call("logs_failed", ['"hello"'])
+                mock_send_metric.assert_any_call("logs_failed", 1)
                 mock_send_metric.assert_any_call("logs_forwarded", 0)
 
     @patch("logs.datadog_client.time.sleep")
@@ -268,6 +268,24 @@ class TestForwarderFailedLogs(unittest.TestCase):
 
         logs_to_forward = forwarder._batcher.batch.call_args[0][0]
         self.assertEqual(logs_to_forward, [stored_log])
+
+    @patch("forwarder.send_event_metric")
+    @patch("forwarder.send_log_metric")
+    @patch("forwarder.DD_STORE_FAILED_EVENTS", True)
+    def test_forward_metrics_reports_failed_count(
+        self, mock_send_log_metric, mock_send_metric
+    ):
+        from forwarder import Forwarder
+
+        mock_send_log_metric.side_effect = [None, Exception("boom"), Exception("boom")]
+
+        forwarder = Forwarder.__new__(Forwarder)
+        forwarder.storage = MagicMock()
+
+        forwarder._forward_metrics([{"m": 1}, {"m": 2}, {"m": 3}])
+
+        mock_send_metric.assert_any_call("metrics_failed", 2)
+        mock_send_metric.assert_any_call("metrics_forwarded", 1)
 
     @patch("forwarder.send_event_metric")
     @patch("forwarder.send_log_metric")
