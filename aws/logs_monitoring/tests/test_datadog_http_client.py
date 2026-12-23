@@ -111,6 +111,33 @@ class TestDatadogHTTPClient(unittest.TestCase):
 
 
 class TestForwarderFailedLogs(unittest.TestCase):
+    @patch("forwarder.send_event_metric")
+    @patch("forwarder.DatadogHTTPClient")
+    def test_forward_logs_counts_only_successfully_sent_logs(
+        self, mock_http_client, mock_send_metric
+    ):
+        from forwarder import Forwarder
+        from logs.datadog_batcher import DatadogBatcher
+
+        forwarder = Forwarder.__new__(Forwarder)
+        forwarder.storage = MagicMock()
+        forwarder._scrubber = MagicMock()
+        forwarder._matcher = MagicMock()
+        forwarder._matcher.match.return_value = True
+        forwarder._batcher = DatadogBatcher(
+            max_item_size_bytes=3, max_batch_size_bytes=100, max_items_count=2
+        )
+        client = mock_http_client.return_value
+        client.send.side_effect = [None, Exception("boom"), None]
+
+        forwarder._forward_logs(["a", "b", "oversized", "c", "d", "e"])
+
+        self.assertEqual(
+            client.send.call_args_list,
+            [call(['"a"', '"b"']), call(['"c"', '"d"']), call(['"e"'])],
+        )
+        mock_send_metric.assert_any_call("logs_forwarded", 3)
+
     @patch("logs.datadog_client.time.sleep")
     @patch("forwarder.send_event_metric")
     @patch("forwarder.DatadogHTTPClient")

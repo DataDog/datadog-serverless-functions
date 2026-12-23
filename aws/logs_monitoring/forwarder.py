@@ -128,6 +128,7 @@ class Forwarder:
         )
 
         failed_logs = []
+        forwarded_count = 0
         with DatadogClient(
             cli, remaining_time_provider=remaining_time_provider
         ) as client:
@@ -143,6 +144,7 @@ class Forwarder:
                         invalidate_api_key()
                     failed_logs.extend(batch)
                 else:
+                    forwarded_count += len(batch)
                     if logger.isEnabledFor(logging.DEBUG):
                         logger.debug(f"Forwarded log batch: {batch}")
 
@@ -157,7 +159,7 @@ class Forwarder:
         if failed_logs:
             send_event_metric("logs_failed", failed_logs)
 
-        send_event_metric("logs_forwarded", len(logs_to_forward) - len(failed_logs))
+        send_event_metric("logs_forwarded", forwarded_count)
 
     def _forward_metrics(self, metrics, key=None):
         """
